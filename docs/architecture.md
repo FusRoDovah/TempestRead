@@ -79,3 +79,6 @@ helpers for parsing and crypto), and some Dart sources run with `dart_eval`. Run
 rebuilding that bridge in a sandboxed JS engine with network access limited to each source's domains. The Dart sources
 are not realistic outside Flutter. This must be checked against the current Mangayomi and extension repositories before
 any compatibility is claimed.
+
+TempestPlayer already runs Mangayomi JavaScript sources (C++/Qt): `Infrastructure/Extensions/MangayomiExtensions.cpp`,
+`ScriptRuntime.cpp` and `Prelude.js` (the bridge), with an example source in `Plugins/Mangayomi/`. Start from there.
