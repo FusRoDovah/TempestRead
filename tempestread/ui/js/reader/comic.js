@@ -1,0 +1,222 @@
+// The manga and comic reader: single or double pages, right to left or left to right, or a vertical strip.
+// A position is { page }: the index of the first page shown.
+
+import { call } from '../api.js';
+import { attempt, button, chip, h, iconButton, toast } from '../dom.js';
+import { setSetting, state } from '../state.js';
+import { marksList } from './side.js';
+
+export function comicReader(shell) {
+  const { data } = shell;
+  const itemId = data.item.id;
+  const count = data.pages;
+  const s = () => state.app.settings;
+  const kind = data.series.kind;
+  // Manga and comics have their own default direction; books (PDF) read left to right.
+  let direction = data.series.direction ?? (kind === 'manga' ? s().manga_direction : kind === 'comic' ? s().comic_direction : 'ltr');
+  let page = 0;
+  let zoom = 1;
+  let observer = null;
+  let wheelAt = 0;
+
+  const url = (n) => `page/${itemId}/${n}`;
+  const strip = () => direction === 'vertical';
+  const double = () => !strip() && s().manga_layout === 'double';
+  const spreadStart = (n) => (!double() || n === 0 ? n : n % 2 === 1 ? n : n - 1);
+  const spreadPages = (start) => (double() && start > 0 && start + 1 < count ? [start, start + 1] : [start]);
+  const lastShown = () => (strip() ? page : spreadPages(spreadStart(page)).at(-1));
+
+  const view = h('div', { class: 'comic' });
+  const stage = h('div', { class: 'r-stage' }, view);
+  const zones = [h('div', { class: 'zone left', onclick: () => (direction === 'rtl' ? next() : previous()) }),
+    h('div', { class: 'zone right', onclick: () => (direction === 'rtl' ? previous() : next()) })];
+  const marksRefresh = {};
+  const left = h('div', { class: 'r-panel', hidden: true });
+  const right = h('div', { class: 'r-panel right', hidden: true });
+  const where = h('span', { class: 'mono soft' });
+  const slider = h('input', { type: 'range', min: 1, max: count, value: 1, 'aria-label': 'Page', style: 'max-width: 420px',
+    oninput: (event) => go(Number(event.target.value) - 1) });
+
+  function report() {
+    const shown = lastShown();
+    where.textContent = `Page ${page + 1}${shown !== page ? `–${shown + 1}` : ''} of ${count}`;
+    slider.value = String(page + 1);
+    slider.style.direction = direction === 'rtl' ? 'rtl' : 'ltr';
+    shell.report({ page }, count ? (shown + 1) / count : 0, shown >= count - 1);
+  }
+
+  function sizeImages() {
+    const fit = s().manga_fit;
+    view.className = `comic ${strip() ? 'strip' : `fit-${fit}`} ${double() ? 'double' : ''}`;
+    view.style.setProperty('--gap', `${double() || strip() ? s().manga_gap : 0}px`);
+    stage.style.background = s().manga_background;
+    for (const img of view.querySelectorAll('img')) {
+      img.style.height = img.style.width = img.style.maxHeight = img.style.maxWidth = '';
+      if (zoom === 1 || strip()) continue;
+      if (fit === 'width') img.style.width = `${(double() ? 50 : 100) * zoom}%`;
+      else { img.style.maxHeight = 'none'; img.style.maxWidth = 'none'; img.style.height = `${stage.clientHeight * zoom}px`; }
+    }
+    if (strip()) view.style.setProperty('--strip', `${Math.round(900 * zoom)}px`);
+  }
+
+  function preload(from) {
+    for (let n = from; n < Math.min(count, from + 4); n++) new Image().src = url(n);
+  }
+
+  function drawPaged() {
+    observer?.disconnect();
+    const start = spreadStart(page);
+    page = start;
+    const shown = spreadPages(start).map((n) => h('img', { src: url(n), alt: `Page ${n + 1}`, draggable: 'false' }));
+    if (direction === 'rtl') shown.reverse();
+    view.replaceChildren(...shown);
+    view.style.flexDirection = '';
+    stage.replaceChildren(view, ...zones);
+    sizeImages();
+    view.scrollTo(0, 0);
+    preload(start + shown.length);
+  }
+
+  function drawStrip() {
+    observer?.disconnect();
+    const images = Array.from({ length: count }, (_, n) => h('img', { src: url(n), alt: `Page ${n + 1}`, loading: n < page + 3 && n >= page - 1 ? 'eager' : 'lazy',
+      'data-page': n, draggable: 'false', onload: (event) => event.target.setAttribute('data-loaded', '') }));
+    view.replaceChildren(...images);
+    stage.replaceChildren(view);
+    sizeImages();
+    images[page]?.scrollIntoView();
+    const visible = new Map();
+    observer = new IntersectionObserver((records) => {
+      for (const record of records) visible.set(Number(record.target.dataset.page), record.intersectionRatio);
+      const seen = [...visible.entries()].filter(([, ratio]) => ratio > 0).map(([n]) => n);
+      if (!seen.length) return;
+      const top = Math.min(...seen);
+      const bottom = Math.max(...seen);
+      const reachedEnd = bottom === count - 1 && (visible.get(count - 1) ?? 0) > 0.6;
+      const now = reachedEnd ? count - 1 : top;
+      if (now !== page) { page = now; report(); }
+    }, { root: view, threshold: [0, 0.6, 1] });
+    images.forEach((img) => observer.observe(img));
+  }
+
+  function draw() {
+    if (strip()) drawStrip(); else drawPaged();
+    report();
+  }
+
+  function go(n) {
+    page = Math.max(0, Math.min(count - 1, n));
+    if (strip()) view.querySelector(`img[data-page="${page}"]`)?.scrollIntoView();
+    else drawPaged();
+    report();
+  }
+
+  function next() {
+    shell.touch();
+    if (strip()) { view.scrollBy({ top: view.clientHeight * 0.85, behavior: 'smooth' }); return; }
+    if (zoom > 1 && view.scrollHeight > view.clientHeight + view.scrollTop + 4) { view.scrollBy({ top: view.clientHeight * 0.85, behavior: 'smooth' }); return; }
+    const after = spreadStart(page) + spreadPages(spreadStart(page)).length;
+    if (after < count) go(after);
+    else { report(); if (data.next) toast('End of this file', { action: 'Next', run: () => { location.hash = `#/read/${data.next.id}`; } }); }
+  }
+
+  function previous() {
+    shell.touch();
+    if (strip()) { view.scrollBy({ top: -view.clientHeight * 0.85, behavior: 'smooth' }); return; }
+    if (page === 0) return;
+    const target = double() ? spreadStart(Math.max(0, spreadStart(page) - 1)) : page - 1;
+    go(target);
+  }
+
+  function setZoom(value) {
+    zoom = Math.max(1, Math.min(4, Math.round(value * 4) / 4));
+    sizeImages();
+  }
+
+  async function addMark() {
+    const mark = await attempt(() => call('add_mark', { item_id: itemId, kind: 'bookmark', position: { page }, label: `p. ${page + 1}` }));
+    if (mark) { data.marks.push(mark); marksRefresh.draw?.(); toast('Bookmark added'); }
+  }
+
+  function options() {
+    const set = s();
+    const change = async (key, value) => { await attempt(() => setSetting(key, value)); draw(); optionsDraw(); };
+    const setDirection = async (value) => {
+      direction = value;
+      await attempt(() => call('update_series', { series_id: data.series.id, changes: { direction: value } }));
+      draw();
+      optionsDraw();
+    };
+    return [
+      h('strong', {}, kind === 'manga' ? 'Manga Reader' : kind === 'comic' ? 'Comic Reader' : 'Page Reader'),
+      h('span', { class: 'mono soft upper' }, 'Direction (this series)'),
+      h('div', { class: 'row wrap' }, [['rtl', 'RTL (Japanese)'], ['ltr', 'LTR (Western)'], ['vertical', 'Webtoon Strip']]
+        .map(([key, label]) => chip(label, direction === key, () => setDirection(key)))),
+      h('span', { class: 'mono soft upper' }, 'Pages'),
+      h('div', { class: 'row wrap' }, chip('Single', set.manga_layout === 'single', () => change('manga_layout', 'single')),
+        chip('Double', set.manga_layout === 'double', () => change('manga_layout', 'double'))),
+      h('span', { class: 'mono soft upper' }, 'Fit'),
+      h('div', { class: 'row wrap' }, [['height', 'Height'], ['width', 'Width'], ['original', 'Original']]
+        .map(([key, label]) => chip(label, set.manga_fit === key, () => change('manga_fit', key)))),
+      h('span', { class: 'mono soft upper' }, 'Zoom'),
+      h('div', { class: 'row' }, iconButton('zoom_out', 'Zoom out (-)', () => { setZoom(zoom - 0.25); optionsDraw(); }, 'small'),
+        h('span', { class: 'mono grow', style: 'text-align: center' }, `${Math.round(zoom * 100)}%`),
+        iconButton('zoom_in', 'Zoom in (+)', () => { setZoom(zoom + 0.25); optionsDraw(); }, 'small')),
+      h('span', { class: 'mono soft upper' }, 'Background'),
+      h('div', { class: 'row wrap' }, [['#000000', 'Black'], ['#151D1E', 'Dark'], ['#FFFFFF', 'White']]
+        .map(([key, label]) => chip(label, set.manga_background.toUpperCase() === key, () => change('manga_background', key)))),
+    ];
+  }
+  const optionsDraw = () => { if (!right.hidden) right.replaceChildren(...options()); };
+
+  if (data.toc?.length) {
+    left.append(h('strong', {}, 'Contents'), h('nav', { class: 'toc', 'aria-label': 'Table of contents', style: 'margin-bottom: 18px' },
+      ...data.toc.map((entry) => h('button', { type: 'button', style: `padding-left: ${8 + entry.level * 14}px`, onclick: () => go(entry.page) },
+        entry.label, h('span', { class: 'mono faint', style: 'float: right' }, String(entry.page + 1))))));
+  }
+  left.append(marksList(data, (position) => go(position.page ?? 0), marksRefresh));
+  stage.addEventListener('wheel', (event) => {
+    shell.touch();
+    if (event.ctrlKey) { event.preventDefault(); setZoom(zoom - Math.sign(event.deltaY) * 0.25); return; }
+    if (strip() || (zoom > 1)) return;
+    event.preventDefault();
+    const now = Date.now();
+    if (now - wheelAt < 250 || Math.abs(event.deltaY) < 4) return;
+    wheelAt = now;
+    (event.deltaY > 0 ? next : previous)();
+  }, { passive: false });
+  stage.addEventListener('scroll', shell.touch, true);
+
+  shell.box.replaceChildren(
+    shell.top(
+      button(data.toc?.length ? 'Contents' : 'Marks', () => { left.hidden = !left.hidden; right.hidden = true; }, { style: 'ghost small', symbol: data.toc?.length ? 'toc' : 'bookmarks' }),
+      button('Bookmark', addMark, { style: 'ghost small', symbol: 'bookmark_add' }),
+      button('Options', () => { right.hidden = !right.hidden; left.hidden = true; optionsDraw(); }, { style: 'ghost small', symbol: 'tune' })),
+    h('div', { class: 'r-body' }, left, stage, right),
+    h('div', { class: 'r-bottom' },
+      button('Previous', () => (direction === 'rtl' ? next() : previous()), { style: 'ghost small', symbol: 'chevron_left' }),
+      h('div', { class: 'row grow', style: 'justify-content: center; gap: 16px' }, where, slider),
+      button('Next', () => (direction === 'rtl' ? previous() : next()), { style: 'ghost small', symbol: 'chevron_right' })));
+
+  return {
+    async start(position) {
+      page = Math.max(0, Math.min(count - 1, position?.page ?? 0));
+      draw();
+    },
+    key(event) {
+      const keys = { ArrowRight: direction === 'rtl' ? -1 : 1, ArrowLeft: direction === 'rtl' ? 1 : -1, PageDown: 1, PageUp: -1, ' ': 1 };
+      if (strip()) { keys.ArrowDown = 1; keys.ArrowUp = -1; }
+      if (event.key === '+' || event.key === '=') { setZoom(zoom + 0.25); return; }
+      if (event.key === '-') { setZoom(zoom - 0.25); return; }
+      if (event.key === 'b') { addMark(); return; }
+      if (event.key === 'Home') { go(0); return; }
+      if (event.key === 'End') { go(count - 1); return; }
+      const step = keys[event.key];
+      if (!step) return;
+      event.preventDefault();
+      (step > 0 ? next : previous)();
+    },
+    resize: () => sizeImages(),
+    close: () => observer?.disconnect(),
+  };
+}

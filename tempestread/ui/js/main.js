@@ -1,0 +1,150 @@
+// Frame of the application: navigation, pages by address, import, and news from the background.
+
+import { call } from './api.js';
+import { attempt, button, h, icon, menu, toast } from './dom.js';
+import { plural } from './format.js';
+import { paintTheme } from './tempest.js';
+import { state, loadLibrary } from './state.js';
+import { home } from './pages/home.js';
+import { library } from './pages/library.js';
+import { series } from './pages/series.js';
+import { marks } from './pages/marks.js';
+import { collection, collections } from './pages/collections.js';
+import { stats } from './pages/stats.js';
+import { settings } from './pages/settings.js';
+import { openReader, closeReader, readerOpen } from './reader/reader.js';
+
+const PAGES = { home, library, series, marks, settings, collections, collection, stats };
+const header = document.getElementById('header');
+const main = document.getElementById('main');
+let turn = 0;
+let refresh = null;
+
+function navigation(active, kind) {
+  const counts = { all: state.library.length };
+  for (const card of state.library) counts[card.kind] = (counts[card.kind] ?? 0) + 1;
+  const entries = [
+    ['home', 'home', 'Reading Overview'],
+    ['library', 'local_library', 'Library', counts.all],
+    ['library?kind=lightnovel', 'auto_stories', 'Light Novels', counts.lightnovel ?? 0],
+    ['library?kind=manga', 'view_carousel', 'Manga & Comics', (counts.manga ?? 0) + (counts.comic ?? 0)],
+    ['library?kind=book', 'menu_book', 'Books', counts.book ?? 0],
+    ['collections', 'collections_bookmark', 'Collections', state.collections.length],
+    ['marks', 'bookmark', 'Bookmarks & Notes'],
+    ['stats', 'monitoring', 'Statistics'],
+    ['settings', 'settings', 'Settings'],
+  ];
+  const current = kind ? `library?kind=${kind === 'comic' ? 'manga' : kind}` : active === 'collection' ? 'collections' : active;
+  document.getElementById('nav').replaceChildren(...entries.map(([page, symbol, name, amount]) =>
+    h('a', { href: `#/${page}`, 'aria-current': page === current ? 'page' : null }, icon(symbol), h('span', {}, name),
+      amount !== undefined && h('span', { class: 'mono' }, String(amount)))));
+  const user = state.app.anilist;
+  document.getElementById('state').replaceChildren(
+    h('div', { class: 'mono' }, h('span', { class: 'soft' }, 'Library'), h('span', { class: 'good' }, 'LOCAL · OFFLINE READY')),
+    h('div', { class: 'mono' }, h('span', { class: 'soft' }, 'AniList'),
+      h('span', { class: user ? 'accent' : 'faint' }, user ? user.toUpperCase() : 'NOT CONNECTED')),
+    h('span', { class: 'mono faint' }, `${plural(state.app.stats.items, 'file')} · ${plural(state.library.length, 'entry', 'entries')}`));
+}
+
+function address() {
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+  return [path.split('/').filter(Boolean).map(decodeURIComponent), new URLSearchParams(query)];
+}
+
+function searchBox(query) {
+  const input = h('input', { type: 'search', class: 'field', placeholder: 'Search the library by title, author or series…',
+                             'aria-label': 'Search the library', value: query.get('q') ?? '' });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') location.hash = `#/library?q=${encodeURIComponent(input.value.trim())}`;
+  });
+  return h('label', { class: 'search' }, icon('search'), input);
+}
+
+function importButton() {
+  const run = (what) => attempt(async () => watchImport(await call('choose_import', { what })));
+  const trigger = button('Import', (event) => menu(event.currentTarget, [
+    ['upload_file', 'Files (EPUB, PDF, CBZ, CBR, CB7)…', () => run('files')],
+    ['create_new_folder', 'A folder…', () => run('folder')],
+  ]), { style: 'primary', symbol: 'upload_file' });
+  return trigger;
+}
+
+let importTimer = 0;
+function watchImport(job) {
+  clearTimeout(importTimer);
+  if (!job) return;
+  if (job.running) {
+    if (job.total) toast(`Importing ${job.done} of ${job.total}…`, { time: 60000 });
+    importTimer = setTimeout(async () => watchImport(await call('import_state')), 500);
+    return;
+  }
+  if (job.error) { toast(job.error, { failed: true }); return; }
+  const result = job.result;
+  if (!result) return;
+  const parts = [`${plural(result.added, 'file')} added`];
+  if (result.series) parts.push(`${plural(result.series, 'new entry', 'new entries')}`);
+  if (result.duplicates.length) parts.push(`${result.duplicates.length} duplicate${result.duplicates.length === 1 ? '' : 's'} skipped`);
+  if (result.known) parts.push(`${result.known} already in the library`);
+  if (result.failed.length) parts.push(`${result.failed.length} could not be read: ${result.failed.slice(0, 3).map((f) => f.name).join(', ')}`);
+  toast(parts.join(' · '), { failed: result.failed.length > 0 && !result.added, time: 9000 });
+}
+
+export async function show() {
+  const [parts, query] = address();
+  if (parts[0] === 'read' && parts[1]) {
+    document.body.classList.add('reading');
+    await openReader(parts[1]);
+    return;
+  }
+  if (readerOpen()) await closeReader();
+  document.body.classList.remove('reading');
+  const name = PAGES[parts[0]] ? parts[0] : state.app.settings.start_page === 'home' ? 'home' : 'library';
+  const mine = ++turn;
+  document.querySelector('.menu')?.remove();
+  main.replaceChildren();
+  header.replaceChildren(searchBox(query), h('div', { class: 'row' }, importButton()));
+  navigation(name, name === 'library' ? query.get('kind') : null);
+  const view = {
+    parts: parts.slice(1), query,
+    current: () => mine === turn,
+    show: (...nodes) => { if (mine === turn) main.replaceChildren(...nodes.flat()); },
+  };
+  refresh = null;
+  try {
+    refresh = await PAGES[name](view) ?? null;
+  } catch (problem) {
+    console.error(problem);
+    if (mine === turn) main.replaceChildren(h('div', { class: 'notice bad' }, icon('error', 'bad'), problem.message));
+  }
+}
+
+// Background work changed the library (import finished, AniList matched a series, ...).
+let pending = false;
+window.libraryChanged = async () => {
+  if (pending) return;
+  pending = true;
+  setTimeout(async () => {
+    pending = false;
+    await loadLibrary();
+    if (readerOpen()) return;
+    const [parts, query] = address();
+    navigation(parts[0] || 'home', parts[0] === 'library' ? query.get('kind') : null);
+    if (refresh) refresh(); else show();
+  }, 150);
+};
+
+async function start() {
+  try {
+    state.app = await call('app');
+  } catch (problem) {
+    document.body.replaceChildren(h('p', { style: 'margin: 40px' }, problem.message));
+    return;
+  }
+  document.getElementById('version').textContent = `EPUB · PDF · MANGA v${state.app.version}`;
+  await Promise.all([paintTheme(state.app.settings.theme_art), loadLibrary()]);
+  addEventListener('hashchange', show);
+  show();
+  watchImport(await call('import_state'));
+}
+
+start();

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TempestRead</title>
+  <link rel="icon" href="icon.ico">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="tt/web/fonts.css">
+  <link rel="stylesheet" href="tt/motifs/animations.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script src="tt/web/tempest-theme.data.js"></script>
+  <script src="tt/web/tempest-theme.js"></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div id="motif" aria-hidden="true" hidden></div>
+  <aside id="side">
+    <div>
+      <a class="brand" href="#/home">
+        <span class="logo">
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round">
+            <path d="M4 21C3 14 9 7 16 7C23 7 29 14 28 21C27 26 22 27 16 27C10 27 5 26 4 21Z" fill="var(--accent)" fill-opacity="0.28"></path>
+            <path d="M11 17C12 16 13.5 16 14.5 17M17.5 17C18.5 16 20 16 21 17"></path>
+          </svg>
+        </span>
+        <span><span class="title">TempestRead</span><span id="version" class="mono accent"></span></span>
+      </a>
+      <nav id="nav" aria-label="Main"></nav>
+    </div>
+    <div id="state" class="state"></div>
+  </aside>
+  <div id="page">
+    <header id="header"></header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <div id="reader" hidden></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
