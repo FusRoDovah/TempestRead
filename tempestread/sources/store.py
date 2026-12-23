@@ -35,6 +35,19 @@ def item_type(entry: dict[str, Any]) -> int:
     return MANGA if entry.get("isManga", True) else ANIME
 
 
+def _source(entry: dict[str, Any]) -> str:
+    """Where the script is: sourceCodeUrl, or (in newer repositories) pkgPath, relative to the repository."""
+    return str(entry.get("sourceCodeUrl") or entry.get("pkgPath") or "")
+
+
+def code_language(entry: dict[str, Any]) -> int | None:
+    """Mangayomi's number for the script's language; newer repositories leave it out, then the file ending tells."""
+    if isinstance(entry.get("sourceCodeLanguage"), int):
+        return entry["sourceCodeLanguage"]
+    ending = urllib.parse.urlsplit(_source(entry)).path.lower().rsplit(".", 1)[-1]
+    return {"js": JAVASCRIPT, "dart": 0}.get(ending)
+
+
 def _write(path: Path, data: bytes) -> None:
     """All or nothing: a half written file never replaces a good one."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +132,7 @@ class Store:
             document = json.loads(self._download(address, LARGEST_INDEX))
         except (ValueError, UnicodeDecodeError):
             raise AppError("This address has no list of extensions") from None
-        if isinstance(document, dict) and isinstance(document.get("sourceCodeLanguage"), int):
+        if isinstance(document, dict) and _source(document):
             document = [document]
         if not isinstance(document, list):
             raise AppError("This address has no list of extensions")
@@ -128,7 +141,7 @@ class Store:
             if not isinstance(entry, dict) or not str(entry.get("name", "")).strip():
                 continue
             info = self._read_entry(entry, address)
-            if entry.get("sourceCodeLanguage") == JAVASCRIPT and item_type(entry) in SUPPORTED and info["code"] \
+            if code_language(entry) == JAVASCRIPT and item_type(entry) in SUPPORTED and info["code"] \
                     and self._may_load(info["code"], address):
                 offered.append(info)
             else:
@@ -145,7 +158,7 @@ class Store:
     def _read_entry(entry: dict[str, Any], index: str) -> dict[str, Any]:
         name = " ".join(str(entry.get("name", "")).split())
         language = str(entry.get("lang", ""))
-        source = str(entry.get("sourceCodeUrl") or "")
+        source = _source(entry)
         code = urllib.parse.urljoin(index, source) if source else ""
         raw_id = entry.get("id")
         # the id is part of file names, so it is a number or a hash, never text from the repository
@@ -193,6 +206,9 @@ class Store:
             code.decode("utf-8")
         except UnicodeDecodeError:
             raise AppError("This is no script") from None
+        expected = str(offered["entry"].get("sha256") or "").lower()
+        if expected and hashlib.sha256(code).hexdigest() != expected:
+            raise AppError("The script does not match the repository's checksum")
         entry = dict(offered["entry"], sourceCodeUrl=offered["code"])
         with self._lock:
             _write(self._path(offered["id"], ".js"), code)

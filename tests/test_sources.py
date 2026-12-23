@@ -1,3 +1,4 @@
+import hashlib
 import json
 import threading
 import time
@@ -176,6 +177,25 @@ def test_store(tmp_path):
     store.remove("101")
     assert store.installed() == [] and not list((tmp_path / "sources").glob("101*"))
     assert store.remove_repository(repositories[0]) == []
+
+
+def test_store_newer_repositories(tmp_path):
+    """Newer repositories name the script by pkgPath (relative to the repository), leave out the language and add a checksum."""
+    index = write_repository(tmp_path / "repo", [])
+    good = hashlib.sha256((tmp_path / "repo" / "one.js").read_bytes()).hexdigest()
+    index = write_repository(tmp_path / "repo", [
+        {"id": 201, "name": "Path Site", "lang": "en", "itemType": 0, "pkgPath": "one.js", "sha256": good},
+        {"id": 202, "name": "Changed Site", "lang": "en", "itemType": 0, "pkgPath": "one.js", "sha256": "0" * 64},
+        {"id": 203, "name": "Dart Path", "lang": "en", "itemType": 0, "pkgPath": "one.dart"},
+    ])
+    store = Store(tmp_path / "sources")
+    address = store.add_repository(str(index))[0]
+    found = store.index(address)
+    assert [e["name"] for e in found["extensions"]] == ["Changed Site", "Path Site"] and found["unsupported"] == 1
+    assert store.install(address, "201")["name"] == "Path Site" and store.script("201") == SCRIPT
+    with pytest.raises(AppError, match="checksum"):
+        store.install(address, "202")
+    assert [e["id"] for e in store.installed()] == ["201"]
 
 
 def test_pictures_and_downloads(tmp_path, site):

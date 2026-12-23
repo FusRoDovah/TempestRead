@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Source repositories in the newer Mangayomi format work (scripts named by `pkgPath`, like
+  just-for-death/mangayomi-extensions). Their checksums are checked when installing
+- Extensions that use browser names for finding parts of a page (`querySelector`, `closest`, …) run now
+
 ## 0.3.0
 
 - TempestHome shows what you read: its “Continue reading” widget and its Reading page list the books you are reading,

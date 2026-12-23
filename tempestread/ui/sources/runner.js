@@ -281,6 +281,13 @@
     get parent() { return element(this.#node?.parentElement); }
     get nextElementSibling() { return element(this.#node?.nextElementSibling); }
     get previousElementSibling() { return element(this.#node?.previousElementSibling); }
+    // Browser names some repositories use; like in a browser, what is not there is null
+    querySelectorAll(selector) { return this.select(selector); }
+    querySelector(selector) { const found = select(this.#node, selector, true)[0]; return found ? element(found) : null; }
+    closest(selector) {
+      try { const found = this.#node?.closest?.(String(selector)); return found ? element(found) : null; } catch { return null; }
+    }
+    get parentElement() { const found = this.#node?.parentElement; return found ? element(found) : null; }
   }
   class Element extends PageNode {
     get className() { return this.attr('class'); }
