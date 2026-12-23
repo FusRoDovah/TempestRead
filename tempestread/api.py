@@ -114,6 +114,9 @@ class Api:
     # The program
 
     def app(self) -> dict[str, Any]:
+        if not getattr(self, "_loaded", False):
+            self._loaded = True
+            log.info("Interface loaded")  # tools/check_build.py waits for this line
         return {"version": __version__, "settings": self._settings.all(), "anilist": self._anilist.user(),
                 "changes": self._version, "stats": self._library.stats(), "follows_unread": self._follows.unread_total()}
 

@@ -131,7 +131,12 @@ Highlights in PDFs, MOBI/AZW3, saving novel chapters, sync between devices, a mo
 .venv\Scripts\python -m pytest
 .venv\Scripts\python tools\dev.py <data folder> [port]    # the interface in a normal browser
 .venv\Scripts\python tools\build.py                        # TempestRead.exe as a ZIP file
+.venv\Scripts\python tools\check_build.py                  # start the built program and wait for its interface
 ```
+
+Releases: raise `__version__` in `tempestread/__init__.py`, add a section to `CHANGELOG.md`, commit, then push a tag such
+as `v0.3.2`. The Release workflow tests, builds, starts the built program and publishes the ZIP with the changelog
+section as notes. Do not create releases by hand.
 
 ## License
 

@@ -1,0 +1,42 @@
+# Tests, builds and publishes a release when a version tag such as v1.0.0 is pushed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Check that the tag fits the version
+        shell: bash
+        run: test "v$(python -c 'import tempestread; print(tempestread.__version__)')" = "$GITHUB_REF_NAME"
+      - name: Test
+        run: python -m pytest -q
+      - name: Check the syntax of the interface
+        shell: bash
+        run: for f in $(find tempestread/ui/js -name "*.js"); do node --input-type=module --check < "$f" || exit 1; done; for f in tempestread/ui/sources/*.js; do node --check "$f" || exit 1; done
+      - name: Build
+        run: python tools/build.py
+      - name: Start the built program
+        run: python tools/check_build.py
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "TempestRead ${GITHUB_REF_NAME#v}" --notes-file notes.md
