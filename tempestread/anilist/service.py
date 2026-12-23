@@ -114,8 +114,10 @@ _KINDS = {"status": "MediaListStatus", "progress": "Int", "progressVolumes": "In
 
 class AniList:
     def __init__(self, db: Database, secrets: Secrets, api: AniListApi | None = None,
-                 changed: Callable[[], None] | None = None) -> None:
+                 changed: Callable[[], None] | None = None, follow_missing: Callable[[str], None] | None = None) -> None:
+        """follow_missing: called with a followed title that AniList turned out not to know."""
         self._db = db
+        self._follow_missing = follow_missing or (lambda follow_id: None)
         self._secrets = secrets
         self._api = api or AniListApi()
         self._changed = changed or (lambda: None)
@@ -206,9 +208,69 @@ class AniList:
                 break
             except AppError as problem:
                 log.info("No AniList match for %s: %s", row["id"], problem)
+        for row in self._db.rows("SELECT id FROM follows WHERE anilist_state = 'none'"):
+            if self._stop.is_set():
+                break
+            try:
+                state = self.match_follow(row["id"])
+            except (OfflineError, RateLimited):
+                break
+            except AppError as problem:
+                log.info("No AniList match for followed %s: %s", row["id"], problem)
+                continue
+            linked += state == "linked"
+            if state == "missing":
+                self._follow_missing(row["id"])
         if linked:
             self._changed()
         return linked
+
+    # Followed online titles
+
+    def match_follow(self, follow_id: str) -> str:
+        """Find the AniList entry of a followed title: linked, unsure (choices kept) or missing (AniList has none)."""
+        row = self._db.row("SELECT * FROM follows WHERE id = ?", follow_id)
+        if not row or row["anilist_state"] in ("linked", "off"):
+            return row["anilist_state"] if row else "none"
+        found = self.search("lightnovel" if row["kind"] == "novel" else "manga", row["name"])
+        best = best_match(row["name"], found)
+        if best:
+            self._link_follow(follow_id, best)
+            return "linked"
+        state = "unsure" if found else "missing"
+        self._db.update("follows", "id", follow_id, {"anilist_state": state, "anilist_candidates": json.dumps(found[:8]) if found else None})
+        return state
+
+    def link_follow(self, follow_id: str, media_id: int) -> dict[str, Any]:
+        reply = self._api.ask(f"query ($id: Int) {{ Media(id: $id, type: MANGA) {{ {_MEDIA} }} }}", {"id": int(media_id)}, self._token())
+        candidate = _candidate(reply["Media"])
+        self._link_follow(follow_id, candidate)
+        return candidate
+
+    def _link_follow(self, follow_id: str, candidate: dict[str, Any]) -> None:
+        self._db.update("follows", "id", follow_id, {"anilist_id": candidate["id"], "anilist_state": "linked",
+                                                      "anilist_title": candidate["title"], "anilist_candidates": None})
+        row = self._db.row("SELECT last_number FROM follows WHERE id = ?", follow_id)
+        if row and row["last_number"]:
+            self.record_follow(follow_id, math.floor(row["last_number"]))  # what was read before the link
+        self._changed()
+
+    def unlink_follow(self, follow_id: str, never: bool = False) -> None:
+        """never: AniList is not used for this title (it goes to TempestWatch instead)."""
+        self._db.update("follows", "id", follow_id, {"anilist_id": None, "anilist_title": None, "anilist_candidates": None,
+                                                      "anilist_state": "off" if never else "none"})
+        self._db.run("DELETE FROM anilist_follow_queue WHERE follow_id = ?", follow_id)
+
+    def record_follow(self, follow_id: str, chapters: int | None) -> bool:
+        """Remember the furthest chapter read of a followed title. False if it is not linked."""
+        row = self._db.row("SELECT anilist_state FROM follows WHERE id = ?", follow_id)
+        if not row or row["anilist_state"] != "linked" or not chapters:
+            return False
+        self._db.run("""INSERT INTO anilist_follow_queue (follow_id, chapters, day) VALUES (?, ?, ?)
+            ON CONFLICT (follow_id) DO UPDATE SET chapters = max(coalesce(chapters, 0), excluded.chapters), attempts = 0, problem = NULL""",
+                     follow_id, int(chapters), date.today().isoformat())
+        self.wake()
+        return True
 
     # Progress
 
@@ -282,12 +344,31 @@ class AniList:
                              row["series_id"], row["chapters"] or 0, row["volumes"] or 0)
                 sent += 1
                 self.last_problem = None
+            for row in self._db.rows("SELECT q.*, f.anilist_id FROM anilist_follow_queue q JOIN follows f ON f.id = q.follow_id "
+                                     "WHERE f.anilist_state = 'linked' AND q.attempts < 20"):
+                try:
+                    self._send(row["anilist_id"], row["chapters"], None)
+                except (OfflineError, RateLimited) as problem:
+                    self.last_problem = str(problem)
+                    break
+                except AppError as problem:
+                    self.last_problem = str(problem)
+                    self._db.run("UPDATE anilist_follow_queue SET attempts = attempts + 1, problem = ? WHERE follow_id = ?",
+                                 str(problem), row["follow_id"])
+                    continue
+                self._db.run("DELETE FROM anilist_follow_queue WHERE follow_id = ? AND coalesce(chapters, 0) <= ?",
+                             row["follow_id"], row["chapters"] or 0)
+                sent += 1
+                self.last_problem = None
         if sent:
             self._changed()
         return sent
 
     def waiting(self) -> list[dict[str, Any]]:
-        return self._db.rows("SELECT q.*, s.title FROM anilist_queue q JOIN series s ON s.id = q.series_id ORDER BY q.day")
+        return self._db.rows("SELECT q.series_id, q.chapters, q.volumes, q.day, q.attempts, q.problem, s.title "
+                             "FROM anilist_queue q JOIN series s ON s.id = q.series_id "
+                             "UNION ALL SELECT NULL, q.chapters, NULL, q.day, q.attempts, q.problem, f.name "
+                             "FROM anilist_follow_queue q JOIN follows f ON f.id = q.follow_id ORDER BY day")
 
     # Background work
 

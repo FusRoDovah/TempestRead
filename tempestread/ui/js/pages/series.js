@@ -7,6 +7,12 @@ import { readButton } from '../parts.js';
 import { collectionMenu } from './collections.js';
 import { loadLibrary, state } from '../state.js';
 
+/** Save the bookmarks, notes and highlights of one series (or all) as a Markdown file. */
+export async function exportMarks(seriesId = null) {
+  const made = await attempt(() => call('export_marks', { series_id: seriesId }));
+  if (made) toast(`${made.count} ${made.count === 1 ? 'mark' : 'marks'} saved: ${made.path}`, { time: 8000 });
+}
+
 const KIND_CHOICES = Object.entries(KINDS).map(([key, kind]) => [key, kind.name]);
 
 function numberOrNull(text) {
@@ -197,6 +203,7 @@ export async function series(view) {
               ...state.collections.filter((c) => data.collections.includes(c.id)).map((c) => h('a', { class: 'tag', href: `#/collection/${c.id}` }, c.name))),
             h('h1', {}, data.title),
             h('p', { class: 'soft' }, [data.author, first?.publisher].filter(Boolean).join(' · '))),
+          data.tags?.length && h('div', { class: 'row wrap tags' }, data.tags.map((tag) => h('a', { class: 'chip', href: `#/library?tag=${encodeURIComponent(tag)}` }, tag))),
           data.description && h('p', { class: 'soft pre', style: 'max-width: 860px' }, data.description),
           h('div', { class: 'stack' },
             h('div', { class: 'row between mono' }, h('span', { class: 'soft' }, 'Progress: ', h('strong', { class: 'accent' }, percent(data.progress)),
@@ -209,6 +216,11 @@ export async function series(view) {
               ['edit', 'Rename series', async () => { const title = await ask('Rename', 'Series name', data.title); if (title) change({ title }); }],
               ['person', 'Edit author', async () => { const author = await ask('Author', 'Author', data.author); if (author !== null) change({ author }); }],
               ['notes', 'Edit description', async () => { const description = await ask('Description', 'Description', data.description, { multiline: true }); if (description !== null) change({ description }); }],
+              ['sell', 'Edit genres & tags', async () => {
+                const text = await ask('Genres & tags', 'Separated by commas', (data.tags ?? []).join(', '));
+                if (text !== null) change({ tags: text.split(',').map((t) => t.trim()).filter(Boolean) });
+              }],
+              ['download', 'Export notes & highlights', () => exportMarks(id)],
               ['call_merge', 'Merge into another series', () => mergeSeries(data)],
               ['delete', 'Remove series from library', async () => {
                 if (await confirm('Remove series', `“${data.title}” and its ${data.count} files are removed from TempestRead, with progress and notes.\nThe files stay on your disk.`, 'Remove')) {

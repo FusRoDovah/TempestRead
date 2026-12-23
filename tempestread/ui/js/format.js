@@ -12,7 +12,7 @@ export const STATUS_STYLE = { unread: 'faint', reading: 'accent', finished: 'goo
 export const MARK_KINDS = { bookmark: 'Bookmark', note: 'Note', highlight: 'Highlight' };
 export const MARK_ICONS = { bookmark: 'bookmark', note: 'edit_note', highlight: 'format_ink_highlighter' };
 export const MARK_COLORS = { yellow: '#FFD54F', green: '#81C784', blue: '#4FC3F7', pink: '#F48FB1' };
-export const FORMATS = { epub: 'EPUB', pdf: 'PDF', cbz: 'CBZ', cbr: 'CBR', cb7: 'CB7', folder: 'Images' };
+export const FORMATS = { epub: 'EPUB', txt: 'TXT', pdf: 'PDF', cbz: 'CBZ', cbr: 'CBR', cb7: 'CB7', folder: 'Images' };
 
 export const percent = (fraction) => `${Math.round((fraction ?? 0) * 100)}%`;
 export const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;

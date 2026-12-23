@@ -21,18 +21,20 @@ from tempestread.core.errors import AppError
 from tempestread.formats.comic import Comic, picture_type
 from tempestread.formats.epub import Epub
 from tempestread.formats.pdf import Pdf
+from tempestread.formats.txt import Txt
 from tempestread.formats.names import clean, group_key, natural, parse
 from tempestread.services.books import OpenFiles
 from tempestread.storage.database import Database
 
 log = logging.getLogger(__name__)
 BOOK_FILES = {".epub"}
+TEXT_FILES = {".txt"}
 PDF_FILES = {".pdf"}
 COMIC_FILES = {".cbz", ".zip", ".cbr", ".cb7"}
 # Plain RAR and 7z archives are only read when chosen one by one: in a folder they are often not comics, and they
 # would have to be unpacked to find out.
 CHOSEN_ONLY = {".rar", ".7z"}
-FORMATS = {".epub": "epub", ".pdf": "pdf", ".cbz": "cbz", ".zip": "cbz", ".cbr": "cbr", ".rar": "cbr", ".cb7": "cb7", ".7z": "cb7"}
+FORMATS = {".txt": "txt", ".epub": "epub", ".pdf": "pdf", ".cbz": "cbz", ".zip": "cbz", ".cbr": "cbr", ".rar": "cbr", ".cb7": "cb7", ".7z": "cb7"}
 KINDS = ("lightnovel", "book", "manga", "comic")
 TEXT_KINDS = ("lightnovel", "book")
 STATUSES = ("unread", "reading", "finished", "on_hold", "abandoned")
@@ -90,6 +92,19 @@ class Found:
     rtl: bool | None = None
     cover: bytes | None = None
     cover_type: str = ""
+    tags: list[str] = field(default_factory=list)
+
+
+def clean_tags(given: Iterable[Any]) -> list[str]:
+    """Genres and tags as the reader sees them: trimmed, no doubles (case does not count), at most 40."""
+    found: dict[str, str] = {}
+    for tag in given:
+        if not isinstance(tag, str):
+            continue
+        text = " ".join(tag.split())[:60]
+        if text and text.casefold() not in found:
+            found[text.casefold()] = text
+    return list(found.values())[:40]
 
 
 @dataclass
@@ -110,14 +125,14 @@ def candidates(paths: Iterable[str]) -> list[Path]:
     found: list[Path] = []
     for raw in paths:
         path = Path(raw)
-        if path.is_file() and path.suffix.lower() in BOOK_FILES | PDF_FILES | COMIC_FILES | CHOSEN_ONLY:
+        if path.is_file() and path.suffix.lower() in BOOK_FILES | TEXT_FILES | PDF_FILES | COMIC_FILES | CHOSEN_ONLY:
             found.append(path)
         elif path.is_dir():
             for folder, dirs, files in os.walk(path):
                 dirs[:] = sorted((d for d in dirs if not d.startswith(".")), key=natural)
                 here = Path(folder)
                 readable = [here / f for f in sorted(files, key=natural)
-                            if Path(f).suffix.lower() in BOOK_FILES | PDF_FILES | COMIC_FILES]
+                            if Path(f).suffix.lower() in BOOK_FILES | TEXT_FILES | PDF_FILES | COMIC_FILES]
                 found += readable
                 if not readable and any(picture_type(f) for f in files):
                     found.append(here)
@@ -145,12 +160,22 @@ def inspect(path: Path) -> Found:
                 or (from_name.series if from_name.volume is not None else "") or title
             volume = info.series_index if info.series_index is not None else (parsed.volume if parsed.volume is not None else from_name.volume)
             kind = "lightnovel" if _ln_like(info.publisher, info.subjects, series if series != title else "") else "book"
+            # subjects are often whole classifications ("FICTION / Fantasy / General"); each part is a tag
+            tags = clean_tags(part for subject in info.subjects for part in subject.replace(";", "/").split("/")
+                              if part.strip().lower() not in ("general", "fiction", "light novel", "light novels"))
             return Found(path, "epub", title, series, kind, ", ".join(info.authors), info.publisher, info.description,
-                         info.language, volume, None, len(book.chapters), info.rtl or None, info.cover, info.cover_type)
+                         info.language, volume, None, len(book.chapters), info.rtl or None, info.cover, info.cover_type,
+                         tags)
         finally:
             book.close()
     if path.is_file() and path.suffix.lower() in PDF_FILES:
         return _inspect_pdf(path)
+    if path.is_file() and path.suffix.lower() in TEXT_FILES:
+        book = Txt(path)
+        parsed = parse(path.stem, trailing_is="volume")
+        kind = "lightnovel" if parsed.volume is not None and "novel" in path.stem.lower() else "book"
+        return Found(path, "txt", path.stem, parsed.series if parsed.volume is not None else path.stem, kind,
+                     volume=parsed.volume, pages=len(book.chapters))
     comic = Comic(path)
     try:
         info = comic.info()
@@ -165,7 +190,7 @@ def inspect(path: Path) -> Found:
         title = info.title or name
         data, kind = comic.page(0)
         return Found(path, "folder" if path.is_dir() else FORMATS[path.suffix.lower()], title, series, "manga", info.writer, info.publisher,
-                     info.summary, info.language, volume, chapter, len(comic.pages), info.rtl, data, kind)
+                     info.summary, info.language, volume, chapter, len(comic.pages), info.rtl, data, kind, clean_tags(info.genres))
     finally:
         comic.close()
 
@@ -264,11 +289,15 @@ class Library:
                 self._db.update("series", "id", existing["id"], {"kind": "lightnovel"})
             if meta.description:
                 self._db.run("UPDATE series SET description = ? WHERE id = ? AND description = ''", meta.description, existing["id"])
+            if meta.tags:
+                old = json.loads(self._db.value("SELECT tags FROM series WHERE id = ?", existing["id"]) or "[]")
+                self._db.run("UPDATE series SET tags = ? WHERE id = ?", json.dumps(clean_tags(old + meta.tags)), existing["id"])
             self._db.run("UPDATE series SET updated = ? WHERE id = ?", now(), existing["id"])
             return existing["id"], False
         series_id = new_id()
         self._db.insert("series", {"id": series_id, "kind": meta.kind, "title": meta.series, "group_key": key,
-                                   "author": meta.author, "description": meta.description, "added": now(), "updated": now()})
+                                   "author": meta.author, "description": meta.description, "tags": json.dumps(meta.tags),
+                                   "added": now(), "updated": now()})
         return series_id, True
 
     def _save_cover(self, name: str, data: bytes | None, kind: str) -> str | None:
@@ -318,6 +347,7 @@ class Library:
             "opened": current["opened"] if current else None, "added": series["added"],
             "resume": self._brief(resume) if resume else None, "anilist": series["anilist_state"],
             "anilist_id": series["anilist_id"], "missing": sum(1 for i in items if i["missing"]),
+            "tags": json.loads(series.get("tags") or "[]"),
         }
 
     @staticmethod
@@ -389,6 +419,8 @@ class Library:
                 allowed[name] = int(value)
             elif name == "direction" and value in (None, "rtl", "ltr", "vertical"):
                 allowed[name] = value
+            elif name == "tags" and isinstance(value, list):
+                allowed[name] = json.dumps(clean_tags(value))
             else:
                 raise AppError(f"Unsupported change: {name}")
         allowed["updated"] = now()
@@ -573,9 +605,54 @@ class Library:
     def remove_mark(self, mark_id: str) -> None:
         self._db.run("DELETE FROM marks WHERE id = ?", mark_id)
 
+    def marks_markdown(self, series_id: str | None = None) -> tuple[str, int]:
+        """Bookmarks, notes and highlights as Markdown: of one series, or of everything. Returns the text and the count."""
+        where, values = ("WHERE i.series_id = ?", (series_id,)) if series_id else ("", ())
+        rows = self._db.rows(
+            "SELECT m.*, i.title AS item_title, i.volume, i.chapter, i.series_id, s.title AS series_title "
+            f"FROM marks m JOIN items i ON i.id = m.item_id JOIN series s ON s.id = i.series_id {where} "
+            "ORDER BY s.title COLLATE NOCASE, i.volume, i.chapter, i.title, m.created", *values)
+        if series_id and not rows:
+            self.series_row(series_id)
+        title = rows[0]["series_title"] if series_id and rows else "TempestRead"
+        lines = [f"# Notes and highlights: {title}" if series_id else "# Notes and highlights", "",
+                 f"Exported from TempestRead on {date.today().isoformat()}.", ""]
+        series_now = item_now = None
+        for row in rows:
+            if not series_id and row["series_id"] != series_now:
+                series_now, item_now = row["series_id"], None
+                lines += [f"## {row['series_title']}", ""]
+            if row["item_id"] != item_now:
+                item_now = row["item_id"]
+                if row["item_title"] != row["series_title"] or series_id:
+                    lines += [f"{'###' if not series_id else '##'} {row['item_title']}", ""]
+            kind = {"bookmark": "Bookmark", "note": "Note", "highlight": f"Highlight ({row['color']})" if row["color"] else "Highlight"}[row["kind"]]
+            where_text = f" · {row['label']}" if row["label"] else ""
+            lines.append(f"- **{kind}**{where_text} · {row['created'][:10]}")
+            if row["quote"]:
+                lines += ["", *(f"  > {line}" if line.strip() else "  >" for line in row["quote"].splitlines()), ""]
+            if row["note"]:
+                lines += [f"  {line}" for line in row["note"].splitlines()] + [""]
+        if not rows:
+            lines.append("No bookmarks, notes or highlights yet.")
+        return "\n".join(lines).rstrip() + "\n", len(rows)
+
     def recent_marks(self, limit: int = 6) -> list[dict[str, Any]]:
         rows = self._db.rows("SELECT m.*, i.title AS item_title, i.series_id FROM marks m JOIN items i ON i.id = m.item_id "
                              "ORDER BY m.created DESC LIMIT ?", limit)
+        for row in rows:
+            row["position"] = json.loads(row["position"])
+        return rows
+
+    def search_marks(self, text: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Bookmarks, notes and highlights whose text, note, place or book contains the words (all of them)."""
+        words = [w for w in str(text or "").lower().split() if w][:8]
+        if not words:
+            return []
+        escape = lambda w: w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")  # noqa: E731
+        where = " AND ".join("lower(m.quote || ' ' || m.note || ' ' || m.label || ' ' || i.title) LIKE ? ESCAPE '\\'" for _ in words)
+        rows = self._db.rows(f"SELECT m.*, i.title AS item_title, i.series_id FROM marks m JOIN items i ON i.id = m.item_id "
+                             f"WHERE {where} ORDER BY m.created DESC LIMIT ?", *[f"%{escape(w)}%" for w in words], limit)
         for row in rows:
             row["position"] = json.loads(row["position"])
         return rows
@@ -642,7 +719,17 @@ class Library:
             f"SELECT i.id, i.title, i.series_id, i.opened, i.progress, i.status, i.volume, i.chapter, s.title AS series_title, s.kind "
             f"FROM items i {scope} AND i.opened IS NOT NULL ORDER BY i.opened DESC LIMIT 15", *kinds)
         week_start = (today - timedelta(days=6)).isoformat()
+        # favourite genres: reading time per tag of the series read
+        genre_time: dict[str, int] = {}
+        names: dict[str, str] = {}
+        for row in self._db.rows(f"SELECT s.tags, sum(x.seconds) AS seconds FROM sessions x JOIN items i ON i.id = x.item_id "
+                                 f"{scope} GROUP BY s.id", *kinds):
+            for tag in json.loads(row["tags"] or "[]"):
+                names.setdefault(tag.casefold(), tag)
+                genre_time[tag.casefold()] = genre_time.get(tag.casefold(), 0) + (row["seconds"] or 0)
+        genres = [{"genre": names[k], "seconds": v} for k, v in sorted(genre_time.items(), key=lambda kv: -kv[1]) if v > 0][:10]
         return {
+            "genres": genres,
             "group": group, "series": counts.get("series", 0), "items": counts.get("items", 0),
             "finished": counts.get("finished", 0), "reading": counts.get("reading", 0),
             "seconds": sum(days.values()), "week": sum(v for d, v in days.items() if d >= week_start),

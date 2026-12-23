@@ -10,8 +10,9 @@ from tempestread.core.errors import AppError
 from tempestread.formats.comic import Comic
 from tempestread.formats.epub import Epub
 from tempestread.formats.pdf import Pdf
+from tempestread.formats.txt import Txt
 
-Opened = Epub | Comic | Pdf
+Opened = Epub | Comic | Pdf | Txt
 
 KEEP_OPEN = 6
 
@@ -31,7 +32,7 @@ class OpenFiles:
         file = Path(path)
         if not file.exists():
             raise AppError(f"The file is missing: {path}")
-        opened: Opened = Epub(file) if format_ == "epub" else Pdf(file) if format_ == "pdf" else Comic(file)
+        opened: Opened = Epub(file) if format_ == "epub" else Pdf(file) if format_ == "pdf" else Txt(file) if format_ == "txt" else Comic(file)
         with self._lock:
             if key in self._open:  # opened twice at the same time: keep the first
                 opened.close()

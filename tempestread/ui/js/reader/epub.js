@@ -4,13 +4,13 @@
 // A position is { chapter, fraction }: the spine index and how far into that chapter (0..1).
 
 import { call } from '../api.js';
-import { ask, attempt, button, chip, h, iconButton, select, toast } from '../dom.js';
+import { ask, attempt, button, chip, copy, h, iconButton, select, toast } from '../dom.js';
 import { MARK_COLORS, percent } from '../format.js';
 import { setSetting, state } from '../state.js';
 import { currentTheme } from '../tempest.js';
 import { marksList } from './side.js';
 
-const FONTS = {
+export const FONTS = {
   ubuntu: 'Ubuntu, sans-serif', 'space-grotesk': '"Space Grotesk", sans-serif', 'atkinson-hyperlegible': '"Atkinson Hyperlegible", sans-serif',
   'alegreya-sans': '"Alegreya Sans", sans-serif', serif: 'Georgia, Cambria, "Times New Roman", serif', sans: '"Segoe UI", Arial, sans-serif',
 };
@@ -25,7 +25,7 @@ const solid = (color, fallback) => (typeof color === 'string' && /^#[0-9a-f]{6}/
 const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/');
 const nextFrame = () => new Promise((done) => requestAnimationFrame(() => done()));
 
-function paper() {
+export function paper() {
   const chosen = state.app.settings.reader_theme;
   if (PAPERS[chosen]) return PAPERS[chosen];
   const colors = currentTheme()?.colors ?? {};
@@ -520,7 +520,7 @@ export function epubReader(shell) {
     showBar(doc, range, [
       ...Object.keys(HIGHLIGHTS).map((color) => dot(color, false, make('highlight', color))),
       iconButton('edit_note', 'Note', make('note', ''), 'ghost small'),
-      iconButton('content_copy', 'Copy', async () => { hideBar(); await navigator.clipboard?.writeText(range.toString()); toast('Copied'); }, 'ghost small'),
+      iconButton('content_copy', 'Copy', async () => { hideBar(); toast(await copy(range.toString()) ? 'Copied' : 'The text could not be copied', { failed: false }); }, 'ghost small'),
     ]);
   }
 

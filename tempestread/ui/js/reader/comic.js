@@ -2,7 +2,7 @@
 // A position is { page }: the index of the first page shown.
 
 import { call } from '../api.js';
-import { attempt, button, chip, h, iconButton, toast } from '../dom.js';
+import { attempt, button, chip, copy, h, iconButton, toast } from '../dom.js';
 import { setSetting, state } from '../state.js';
 import { marksList } from './side.js';
 
@@ -18,8 +18,11 @@ export function comicReader(shell) {
   let zoom = 1;
   let observer = null;
   let wheelAt = 0;
+  const pdf = data.item.format === 'pdf';
+  let found = null; // the search hit shown on its page: { page, boxes }
 
-  const url = (n) => `page/${itemId}/${n}`;
+  const online = data.online === true; // a chapter of an online source: no bookmarks, nothing saved
+  const url = (n) => (online ? data.pageUrls[n] ?? '' : `page/${itemId}/${n}`);
   const strip = () => direction === 'vertical';
   const double = () => !strip() && s().manga_layout === 'double';
   const spreadStart = (n) => (!double() || n === 0 ? n : n % 2 === 1 ? n : n - 1);
@@ -57,6 +60,20 @@ export function comicReader(shell) {
       else { img.style.maxHeight = 'none'; img.style.maxWidth = 'none'; img.style.height = `${stage.clientHeight * zoom}px`; }
     }
     if (strip()) view.style.setProperty('--strip', `${Math.round(900 * zoom)}px`);
+    requestAnimationFrame(paintHits);
+  }
+
+  /** Outline the current search hit on its page (boxes are fractions of the page). */
+  function paintHits() {
+    view.querySelectorAll('.pdf-hit').forEach((mark) => mark.remove());
+    if (!found) return;
+    const img = view.querySelector(`img[data-page="${found.page}"]`);
+    if (!img) return;
+    if (!img.complete || !img.naturalWidth) { img.addEventListener('load', paintHits, { once: true }); return; }
+    for (const [x, y, w, height] of found.boxes) {
+      view.append(h('div', { class: 'pdf-hit', style: `left: ${img.offsetLeft + x * img.offsetWidth - 2}px; top: ${img.offsetTop + y * img.offsetHeight - 2}px; `
+        + `width: ${w * img.offsetWidth + 4}px; height: ${height * img.offsetHeight + 4}px` }));
+    }
   }
 
   function preload(from) {
@@ -67,7 +84,7 @@ export function comicReader(shell) {
     observer?.disconnect();
     const start = spreadStart(page);
     page = start;
-    const shown = spreadPages(start).map((n) => h('img', { src: url(n), alt: `Page ${n + 1}`, draggable: 'false' }));
+    const shown = spreadPages(start).map((n) => h('img', { src: url(n), alt: `Page ${n + 1}`, draggable: 'false', 'data-page': n }));
     if (direction === 'rtl') shown.reverse();
     view.replaceChildren(...shown);
     view.style.flexDirection = '';
@@ -117,7 +134,7 @@ export function comicReader(shell) {
     if (zoom > 1 && view.scrollHeight > view.clientHeight + view.scrollTop + 4) { view.scrollBy({ top: view.clientHeight * 0.85, behavior: 'smooth' }); return; }
     const after = spreadStart(page) + spreadPages(spreadStart(page)).length;
     if (after < count) go(after);
-    else { report(); if (data.next) toast('End of this file', { action: 'Next', run: () => { location.hash = `#/read/${data.next.id}`; } }); }
+    else { report(); if (data.next) toast(online ? 'End of this chapter' : 'End of this file', { action: 'Next', run: () => shell.go(data.next) }); }
   }
 
   function previous() {
@@ -143,13 +160,14 @@ export function comicReader(shell) {
     const change = async (key, value) => { await attempt(() => setSetting(key, value)); draw(); optionsDraw(); };
     const setDirection = async (value) => {
       direction = value;
-      await attempt(() => call('update_series', { series_id: data.series.id, changes: { direction: value } }));
+      if (online) data.remember?.(value);
+      else await attempt(() => call('update_series', { series_id: data.series.id, changes: { direction: value } }));
       draw();
       optionsDraw();
     };
     return [
       h('strong', {}, kind === 'manga' ? 'Manga Reader' : kind === 'comic' ? 'Comic Reader' : 'Page Reader'),
-      h('span', { class: 'mono soft upper' }, 'Direction (this series)'),
+      h('span', { class: 'mono soft upper' }, online ? 'Direction (this title)' : 'Direction (this series)'),
       h('div', { class: 'row wrap' }, [['rtl', 'RTL (Japanese)'], ['ltr', 'LTR (Western)'], ['vertical', 'Webtoon Strip']]
         .map(([key, label]) => chip(label, direction === key, () => setDirection(key)))),
       h('span', { class: 'mono soft upper' }, 'Pages'),
@@ -167,14 +185,51 @@ export function comicReader(shell) {
         .map(([key, label]) => chip(label, set.manga_background.toUpperCase() === key, () => change('manga_background', key)))),
     ];
   }
-  const optionsDraw = () => { if (!right.hidden) right.replaceChildren(...options()); };
+  const optionsDraw = () => { if (!right.hidden && right.dataset.mode === 'look') right.replaceChildren(...options()); };
+
+  function searchPanel() {
+    const input = h('input', { class: 'field', type: 'search', placeholder: 'Search inside the PDF' });
+    const results = h('div', { class: 'stack' });
+    const run = async () => {
+      const query = input.value.trim();
+      if (query.length < 2) return;
+      results.replaceChildren(h('div', { class: 'loading' }));
+      const hits = await attempt(() => call('pdf_search', { item_id: itemId, query }));
+      if (!hits) { results.replaceChildren(); return; }
+      results.replaceChildren(h('span', { class: 'mono soft' }, hits.length ? `${hits.length}${hits.length === 200 ? '+' : ''} matches` : 'No matches. A scanned PDF has no text to search.'),
+        ...hits.map((hit) => h('button', { type: 'button', class: 'searchhit small', onclick: () => { found = hit; go(hit.page); paintHits(); } },
+          h('span', { class: 'mono accent' }, `p. ${hit.page + 1} `), '…', hit.before, h('mark', {}, hit.match), hit.after, '…')));
+    };
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') run(); });
+    setTimeout(() => input.focus(), 0);
+    return [h('strong', {}, 'Search Inside PDF'), h('div', { class: 'row' }, input, iconButton('search', 'Search', run, 'small')), results];
+  }
+
+  function showRight(mode) {
+    if (!right.hidden && right.dataset.mode === mode) { right.hidden = true; return; }
+    right.dataset.mode = mode;
+    right.replaceChildren(...(mode === 'look' ? options() : searchPanel()));
+    right.hidden = false;
+    left.hidden = true;
+  }
+
+  async function copyText() {
+    const text = await attempt(() => call('pdf_text', { item_id: itemId, page }));
+    if (text === undefined) return;
+    const pages = spreadPages(spreadStart(page));
+    let all = text;
+    if (!strip() && pages.length > 1) all += `\n\n${await attempt(() => call('pdf_text', { item_id: itemId, page: pages[1] })) ?? ''}`;
+    if (!all.trim()) { toast('This page has no text (it may be a scan)', { failed: true }); return; }
+    if (!await copy(all.trim())) { toast('The text could not be copied', { failed: true }); return; }
+    toast(pages.length > 1 && !strip() ? 'Text of both pages copied' : 'Text of the page copied');
+  }
 
   if (data.toc?.length) {
     left.append(h('strong', {}, 'Contents'), h('nav', { class: 'toc', 'aria-label': 'Table of contents', style: 'margin-bottom: 18px' },
       ...data.toc.map((entry) => h('button', { type: 'button', style: `padding-left: ${8 + entry.level * 14}px`, onclick: () => go(entry.page) },
         entry.label, h('span', { class: 'mono faint', style: 'float: right' }, String(entry.page + 1))))));
   }
-  left.append(marksList(data, (position) => go(position.page ?? 0), marksRefresh));
+  if (!online) left.append(marksList(data, (position) => go(position.page ?? 0), marksRefresh));
   stage.addEventListener('wheel', (event) => {
     shell.touch();
     if (event.ctrlKey) { event.preventDefault(); setZoom(zoom - Math.sign(event.deltaY) * 0.25); return; }
@@ -189,9 +244,11 @@ export function comicReader(shell) {
 
   shell.box.replaceChildren(
     shell.top(
-      button(data.toc?.length ? 'Contents' : 'Marks', () => { left.hidden = !left.hidden; right.hidden = true; }, { style: 'ghost small', symbol: data.toc?.length ? 'toc' : 'bookmarks' }),
-      button('Bookmark', addMark, { style: 'ghost small', symbol: 'bookmark_add' }),
-      button('Options', () => { right.hidden = !right.hidden; left.hidden = true; optionsDraw(); }, { style: 'ghost small', symbol: 'tune' })),
+      !online && button(data.toc?.length ? 'Contents' : 'Marks', () => { left.hidden = !left.hidden; right.hidden = true; }, { style: 'ghost small', symbol: data.toc?.length ? 'toc' : 'bookmarks' }),
+      !online && button('Bookmark', addMark, { style: 'ghost small', symbol: 'bookmark_add' }),
+      pdf && button('Find', () => showRight('search'), { style: 'ghost small', symbol: 'search' }),
+      pdf && button('Copy text', copyText, { style: 'ghost small', symbol: 'content_copy' }),
+      button('Options', () => showRight('look'), { style: 'ghost small', symbol: 'tune' })),
     h('div', { class: 'r-body' }, left, stage, right),
     h('div', { class: 'r-bottom' },
       button('Previous', () => (direction === 'rtl' ? next() : previous()), { style: 'ghost small', symbol: 'chevron_left' }),
@@ -208,7 +265,7 @@ export function comicReader(shell) {
       if (strip()) { keys.ArrowDown = 1; keys.ArrowUp = -1; }
       if (event.key === '+' || event.key === '=') { setZoom(zoom + 0.25); return; }
       if (event.key === '-') { setZoom(zoom - 0.25); return; }
-      if (event.key === 'b') { addMark(); return; }
+      if (event.key === 'b' && !online) { addMark(); return; }
       if (event.key === 'Home') { go(0); return; }
       if (event.key === 'End') { go(count - 1); return; }
       const step = keys[event.key];

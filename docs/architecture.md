@@ -37,6 +37,10 @@
 - `collections`, `collection_series`: the reader's lists of series and their order.
 - `sessions`: reading seconds per item and day.
 - `anilist_queue`: progress that still has to reach AniList.
+- `series.tags`: genres and tags as a JSON list.
+- `follows`: followed online titles (source, link, name, genres, addresses of read chapters, furthest chapter, chapters and
+  unread at the last check, AniList link and state: none, linked, unsure, missing, off). `anilist_follow_queue`: their
+  progress that still has to reach AniList.
 
 An EPUB position is `{chapter, fraction}` (spine index and how far into it), a comic or PDF position is `{page}`. Both
 survive font and window changes. Highlights and notes on a selection add `{start, end}`: character offsets into the
@@ -62,23 +66,47 @@ database is opened.
 | Stage | State |
 |---|---|
 | 1 Foundation | done |
-| 2 Ebook library | done: import, metadata, covers, series, search, sort, status, duplicates, collections. Missing: tags, metadata editing beyond title/author/description/numbers |
-| 3 Ebook reader | EPUB done (pages/endless scroll, TOC, bookmarks, notes, highlights, search, typography, reader themes). PDF as pages (PDFium). Missing: PDF text selection/search, TXT |
+| 2 Ebook library | done: import, metadata, covers, series, search, sort, status, duplicates, collections, genres and tags. Missing: metadata editing beyond title/author/description/numbers/tags |
+| 3 Ebook reader | EPUB done (pages/endless scroll, TOC, bookmarks, notes, highlights, search, typography, reader themes). PDF as pages (PDFium). PDF search and copying page text done. TXT (chapters from headings) done |
 | 4 Manga reader | CBZ/ZIP/CBR/CB7/folders done (RTL/LTR/strip, single/double, fit, zoom). CBR/CB7 are unpacked to a temporary folder by Windows' bsdtar (or 7-Zip) |
 | AniList | done: login, auto matching with choice, push on finished chapter/volume, offline queue |
-| 5–7 Extensions, Mangayomi, online discovery, downloads | not started |
+| 5–7 Extensions, Mangayomi, online discovery, downloads | done for JavaScript manga/novel extensions: repositories, options, browse, read online, save manga chapters as CBZ, downloads page, source filters, following with new-chapter checks. Missing: saving novel chapters |
 | 8 Sync, statistics page, backup/export | statistics page and backup export/restore done; sync not started |
-| 9 Ecosystem | themes done; TempestHome widgets and apps.json pending |
+| 9 Ecosystem | themes done; followed titles unknown to AniList go to TempestWatch; TempestHome widgets and apps.json pending |
 | 10 Polish, mobile | pending |
 
-## Mangayomi compatibility (to verify before building)
+## Online sources (Mangayomi)
 
-Mangayomi extensions are mostly JavaScript sources run in a QuickJS runtime with a Dart-side bridge
-(`MProvider` with `getPopular`, `getLatestUpdates`, `search`, `getDetail`, `getPageList`, …, plus `Client` for HTTP and
-helpers for parsing and crypto), and some Dart sources run with `dart_eval`. Running the JS sources outside Flutter means
-rebuilding that bridge in a sandboxed JS engine with network access limited to each source's domains. The Dart sources
-are not realistic outside Flutter. This must be checked against the current Mangayomi and extension repositories before
-any compatibility is claimed.
+Follows TempestPlayer's bridge (`Infrastructure/Extensions/Prelude.js`, `ScriptRuntime.cpp`, `MangayomiExtensions.cpp`),
+but the extensions run in the WebView instead of QuickJS:
 
-TempestPlayer already runs Mangayomi JavaScript sources (C++/Qt): `Infrastructure/Extensions/MangayomiExtensions.cpp`,
-`ScriptRuntime.cpp` and `Prelude.js` (the bridge), with an example source in `Plugins/Mangayomi/`. Start from there.
+- `ui/sources/runner.html` + `runner.js` (+ `crypto.js`): one frame per source with `sandbox="allow-scripts"` (origin
+  "null", its own process in WebView2) and a CSP of `default-src 'none'; script-src 'self' 'unsafe-eval'`, so it can
+  reach nothing at all. It provides `MProvider`, `Client`, `Document`/`Element` (DOMParser, plus jsoup's `:contains`,
+  `:containsOwn`, `:containsData`, `:matches`, `:eq/:lt/:gt`, `[a!=b]`), `SharedPreferences`, `cryptoHandler`,
+  `encrypt/decryptAESCryptoJS` (own synchronous AES-CBC and MD5), `parseDates`, `unpackJs`. Classic scripts only: a
+  sandboxed frame cannot load modules from the server without CORS.
+- `ui/js/sources/host.js`: starts frames lazily, talks to them with `postMessage` (checking `event.source`), relays
+  `Client` requests to `api.source_request`, stores `setString` values, enforces 3 minutes per call and stops a frame
+  that does not answer a ping for 10 seconds.
+- `sources/fetch.py`: every request of an extension; http(s) only, private and local addresses only for the hosts of the
+  extension's own `baseUrl` and options, each redirect checked, cookies per source, 30 s, 32 MB.
+- `sources/store.py`: repositories (https or a local file), installed extensions as `<id>.json`, `<id>.js`,
+  `<id>.settings.json` in `%LOCALAPPDATA%\TempestRead\sources`.
+- `sources/service.py`: pictures behind `remote/<token>` (HMAC of source, address and headers; served only if they sniff
+  as an image, with a sandbox CSP), and the download queue that writes CBZ files and imports them.
+- Dart extensions (`dart_eval`) and anime extensions are not supported; repositories list them as "not shown".
+
+## Following and TempestWatch
+
+- `services/follows.py`: follows, read chapters, the counts of a check. The checks run in the window (`pages/follows.js`),
+  because only the extensions can read the websites: every 6 hours while TempestRead is open, one title after another,
+  `getDetail` through the source's frame, then `follow_checked`. The online reader reports a chapter read to its end
+  (last page, or the end of a novel chapter) with `follow_read`.
+- AniList (`anilist/service.py`): `match_follow` (novel sources search NOVEL, manga sources MANGA and ONE_SHOT), the
+  same never-lower `plan()` for the chapter count, and the follow queue in `flush()`. Unmatched follows are looked for in
+  the background pass, like series.
+- `services/watch.py`: a follow that AniList cannot take (not connected, "missing", or "off") is written as a note into
+  `<TempestWatch data>\TempestRead\notes\<time>-<random>.json` (written as `.part`, then renamed), only when
+  TempestWatch is installed (`library.db` exists). The title is identified by a hash of source and link. TempestWatch
+  reads and deletes the notes (`tempestwatch/services/reading.py`) and keeps the link in its `read_links` table.

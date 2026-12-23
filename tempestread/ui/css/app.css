@@ -206,7 +206,7 @@ body.reading > aside, body.reading > #page { display: none; }
 .comic.fit-width img { width: 100%; height: auto; }
 .comic.fit-width.double img { width: 50%; }
 .comic.strip { flex-direction: column; justify-content: flex-start; align-items: center; overflow-y: auto; }
-.comic.strip img { width: min(100%, var(--strip, 900px)); height: auto; min-height: 200px; }
+.comic.strip img { flex: none; width: min(100%, var(--strip, 900px)); height: auto; min-height: 200px; } /* flex: none, or the column squeezes the pages to fit */
 .comic.strip img[data-loaded] { min-height: 0; }
 .searchhit { padding: 8px; border-radius: var(--radius); background: var(--card); text-align: left; }
 .searchhit:hover { background: var(--high); }
@@ -263,3 +263,14 @@ body.reading > aside, body.reading > #page { display: none; }
 .data-table td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); font-variant-numeric: tabular-nums; }
 .history { padding: 6px 8px; border-radius: var(--radius); color: var(--text); text-decoration: none; gap: 12px; }
 .history:hover { background: var(--high); }
+.comic { position: relative; }
+.pdf-hit { position: absolute; border-radius: 3px; background: color-mix(in srgb, #FFD54F 40%, transparent); outline: 2px solid #FFB300; pointer-events: none; }
+
+/* Online novels: text only, in the reader's colours */
+.novel-stage { overflow-y: auto; display: block; }
+.novel { margin: 0 auto; box-sizing: content-box; overflow-wrap: break-word; }
+.novel p { margin: 0 0 var(--paragraph, 1em); }
+.novel h2 { margin: 1.2em 0 .8em; font-size: 1.35em; }
+.chip[data-state="2"] { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.filters hr { border: none; border-top: var(--bw) solid var(--line); width: 100%; }
+.card.line.read > a strong { color: var(--soft); font-weight: 500; }

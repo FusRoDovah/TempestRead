@@ -108,6 +108,10 @@ export async function stats(view) {
         h('section', { class: 'card stack' }, h('h3', {}, 'By year'),
           data.years.length ? table(['Year', 'Reading time', 'Finished'], data.years.map((y) => [y.year, duration(y.seconds), String(y.finished)]))
             : h('p', { class: 'small faint' }, 'Nothing yet.')),
+        h('section', { class: 'card stack' }, h('h3', {}, 'Favourite genres'),
+          data.genres?.length ? h('div', { class: 'stack', style: 'gap: 6px' }, data.genres.map((g) => h('a', { class: 'row between history', href: `#/library?tag=${encodeURIComponent(g.genre)}` },
+            h('span', { class: 'grow clip' }, g.genre), h('span', { class: 'mono faint' }, duration(g.seconds)))))
+            : h('p', { class: 'small faint' }, 'Genres and tags come from the files, or add them on a series page.')),
         h('section', { class: 'card stack' }, h('h3', {}, 'Reading history'),
           data.history.length ? h('div', { class: 'stack', style: 'gap: 6px' }, data.history.map((item) => h('a', { class: 'row between history', href: `#/series/${item.series_id}` },
             h('span', { class: 'grow clip' }, item.series_title, h('span', { class: 'soft' }, unitName(item, true) ? ` · ${unitName(item, true)}` : '')),

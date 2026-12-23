@@ -135,3 +135,18 @@ export function menu(anchor, entries) {
   box.firstElementChild?.focus();
   document.addEventListener('pointerdown', away, true);
 }
+
+/** Put text on the clipboard. Falls back to the old way when the clipboard API refuses (for example without focus). */
+export async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = h('textarea', { style: 'position: fixed; opacity: 0; pointer-events: none' }, text);
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand('copy');
+    area.remove();
+    return done;
+  }
+}

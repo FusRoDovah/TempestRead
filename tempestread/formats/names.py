@@ -9,8 +9,8 @@ from dataclasses import dataclass
 _LABELS = r"light[\s_-]*novels?|ln|web[\s_-]*novel|wn|novel|manga|manhwa|manhua|webtoon|comics?|e-?pub|premium|complete|english|en|official"
 _TAGS = re.compile(r"\[[^\]]*\]|\{[^}]*\}|\((?:digital|f|v\d|\d{4}|" + _LABELS + r"|[^)]*(?:scans?|rip|edition|ed\.)[^)]*)\)", re.I)
 _NUMBER = r"(\d+(?:\.\d+)?)"
-_VOLUME = re.compile(rf"(?:^|[\s,._\-(])(?:volume|vol\.?|v\.?|tome|band)\s*{_NUMBER}(?=$|[\s,._\-)])", re.I)
-_CHAPTER = re.compile(rf"(?:^|[\s,._\-(])(?:chapter|chap\.?|ch\.?|c|ep\.?|episode|#)\s*{_NUMBER}(?=$|[\s,._\-)])", re.I)
+_VOLUME = re.compile(rf"(?:^|[\s,._\-(])(?:volume|vol\.?|v\.?|tome|band)\s*{_NUMBER}(?=$|[\s,:._\-)])", re.I)
+_CHAPTER = re.compile(rf"(?:^|[\s,._\-(])(?:chapter|chap\.?|ch\.?|c|ep\.?|episode|#)\s*{_NUMBER}(?=$|[\s,:._\-)])", re.I)
 _TRAILING = re.compile(rf"[\s_\-]+{_NUMBER}\s*$")
 _JOIN = re.compile(r"(?:[\s,:;._]|\s[-–—])+$")
 

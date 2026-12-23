@@ -19,12 +19,16 @@ from tempestread.anilist.service import TRACKED, AniList, AniListApi
 from tempestread.core.errors import AppError
 from tempestread.formats.comic import Comic
 from tempestread.formats.epub import Epub
+from tempestread.formats.txt import Txt
 from tempestread.formats.pdf import Pdf
 from tempestread.services import backup
+from tempestread.sources.service import Sources
 from tempestread.services.collections import Collections
 from tempestread.services.library import Library
 from tempestread.services.settings import Settings
 from tempestread.services.themes import Themes
+from tempestread.services.follows import Follows
+from tempestread.services.watch import Watch
 from tempestread.storage.database import Database
 from tempestread.system.secrets import Secrets
 
@@ -37,7 +41,7 @@ class Api:
                  choose: Callable[[str], list[str]] | None = None,
                  on_change: Callable[[], None] | None = None,
                  on_theme: Callable[[], None] | None = None, themes_root: Path | None = None,
-                 anilist_api: AniListApi | None = None) -> None:
+                 anilist_api: AniListApi | None = None, watch: Watch | None = None) -> None:
         self._folder = folder
         self._restored = backup.apply_waiting(folder)
         self._db = Database(folder / "library.db")
@@ -45,10 +49,14 @@ class Api:
         self._secrets = Secrets(folder / "keys.dat")
         self._library = Library(self._db, folder / "covers")
         self._collections = Collections(self._db, self._library)
+        self._sources = Sources(folder / "sources", self._download_folder, self._import_downloaded)
         self._themes = Themes(themes_root)
         self._on_change = on_change or (lambda: None)
         self._on_theme = on_theme
-        self._anilist = AniList(self._db, self._secrets, anilist_api, changed=self._changed)
+        self._anilist = AniList(self._db, self._secrets, anilist_api, changed=self._changed,
+                                follow_missing=lambda follow_id: self._tell_watch(self._follows.get(follow_id)))
+        self._follows = Follows(self._db)
+        self._watch = watch or Watch()
         self._login = Login(self._anilist.connect)
         self._open_url = open_url
         self._choose = choose
@@ -88,7 +96,7 @@ class Api:
 
     def app(self) -> dict[str, Any]:
         return {"version": __version__, "settings": self._settings.all(), "anilist": self._anilist.user(),
-                "changes": self._version, "stats": self._library.stats()}
+                "changes": self._version, "stats": self._library.stats(), "follows_unread": self._follows.unread_total()}
 
     def changes(self) -> int:
         """Grows whenever background work changed the library, so the page knows when to load it again."""
@@ -158,6 +166,115 @@ class Api:
     def set_series_cover(self, series_id: str, data: str | None) -> dict[str, Any]:
         return self._library.set_series_cover(series_id, _picture(data))
 
+    # Online sources
+
+    def _download_folder(self) -> Path:
+        chosen = self._settings.get("download_folder")
+        if chosen:
+            return Path(chosen)
+        documents = Path.home() / "Documents"
+        return (documents if documents.is_dir() else Path.home()) / "TempestRead"
+
+    def _import_downloaded(self, paths: list[str]) -> list[str]:
+        result = self._library.import_paths(paths)
+        self._changed()
+        return result.added
+
+    def sources(self) -> dict[str, Any]:
+        installed = self._sources.store.installed()
+        for info in installed:
+            info.update(self._sources.store.settings(info["id"]))
+            info.pop("entry", None)
+        return {"installed": installed, "repositories": self._sources.store.repositories(),
+                "download_folder": str(self._download_folder()), "adult": self._settings.get("sources_adult")}
+
+    def source_repository(self, address: str) -> dict[str, Any]:
+        found = self._sources.store.index(address)
+        installed = {e["id"]: e["version"] for e in self._sources.store.installed()}
+        for extension in found["extensions"]:
+            extension.pop("entry", None)
+            extension["installed"] = installed.get(extension["id"])
+        return found
+
+    def add_source_repository(self, address: str) -> list[str]:
+        return self._sources.store.add_repository(address)
+
+    def remove_source_repository(self, address: str) -> list[str]:
+        return self._sources.store.remove_repository(address)
+
+    def install_source(self, address: str, source_id: str) -> dict[str, Any]:
+        found = self._sources.store.install(address, source_id)
+        self._sources.forget(source_id)
+        found.pop("entry", None)
+        return found
+
+    def remove_source(self, source_id: str) -> None:
+        self._sources.store.remove(source_id)
+        self._sources.forget(source_id)
+
+    def source_runtime(self, source_id: str) -> dict[str, Any]:
+        """What the frame of a source needs to start it: the script, the repository's entry, settings."""
+        info = self._sources.store.info(source_id)
+        return {"id": source_id, "name": info["name"], "kind": info["kind"], "code": self._sources.store.script(source_id),
+                "entry": info["entry"], **self._sources.store.settings(source_id)}
+
+    def set_source_option(self, source_id: str, key: str, value: Any) -> dict[str, Any]:
+        found = self._sources.store.set_option(source_id, key, value)
+        self._sources.forget(source_id)
+        return found
+
+    def source_store(self, source_id: str, key: str, value: str) -> None:
+        self._sources.store.store_value(source_id, key, value)
+
+    def source_request(self, source_id: str, method: str, url: str, headers: dict[str, str] | None = None,
+                       body: Any = None, follow: bool = True) -> dict[str, Any]:
+        return self._sources.request(source_id, method, url, headers, body, follow)
+
+    def source_pictures(self, source_id: str, pictures: list[Any]) -> list[str | None]:
+        return self._sources.picture_tokens(source_id, pictures)
+
+    def remote_picture(self, token: str) -> tuple[bytes, str]:
+        """For the server: a picture of a source behind a token."""
+        return self._sources.picture(token)
+
+    def download_chapter(self, source_id: str, series: dict[str, Any], chapter: dict[str, Any], pages: list[Any]) -> dict[str, Any]:
+        if not isinstance(series, dict) or not isinstance(chapter, dict):
+            raise AppError("Unsupported chapter")
+        return self._sources.download(source_id, series, chapter, pages)
+
+    def downloads(self) -> list[dict[str, Any]]:
+        return self._sources.downloads()
+
+    def cancel_download(self, job_id: str) -> None:
+        self._sources.cancel_download(job_id)
+
+    def download_state(self) -> dict[str, Any]:
+        return self._sources.download_state()
+
+    def retry_download(self, job_id: str) -> dict[str, Any]:
+        return self._sources.retry_download(job_id)
+
+    def pause_downloads(self, paused: bool) -> None:
+        self._sources.pause_downloads(bool(paused))
+
+    def clear_downloads(self) -> None:
+        self._sources.clear_downloads()
+
+    def open_download_folder(self) -> None:
+        """Show the folder saved chapters go to in Explorer."""
+        folder = self._download_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["explorer", str(folder)])
+
+    def choose_download_folder(self) -> str | None:
+        if not self._choose:
+            raise AppError("Choosing a folder is not possible here")
+        chosen = self._choose("folder")
+        if not chosen:
+            return None
+        self._settings.set("download_folder", str(Path(chosen[0]).resolve()))
+        return str(self._download_folder())
+
     # Backups
 
     def backup_state(self) -> dict[str, Any]:
@@ -175,6 +292,26 @@ class Api:
         if target.suffix.lower() != ".zip":
             target = target.with_name(target.name + ".zip")
         return backup.export(self._db, self._library.covers, target)
+
+    def export_marks(self, series_id: str | None = None) -> dict[str, Any] | None:
+        """Ask where to save, then write the marks of a series (or all) as Markdown. None if the reader cancelled."""
+        text, count = self._library.marks_markdown(series_id)
+        if not count:
+            raise AppError("There are no bookmarks, notes or highlights to export yet")
+        if not self._choose:
+            raise AppError("Saving files is not possible here")
+        name = self._library.series_row(series_id)["title"] if series_id else "TempestRead"
+        chosen = self._choose(f"save-notes:{name}")
+        if not chosen:
+            return None
+        target = Path(chosen[0])
+        if target.suffix.lower() not in (".md", ".txt"):
+            target = target.with_name(target.name + ".md")
+        try:
+            target.write_text(text, encoding="utf-8")
+        except OSError as problem:
+            raise AppError(f"The file could not be written: {problem.strerror or problem}") from None
+        return {"path": str(target), "count": count}
 
     def restore_backup(self) -> dict[str, Any] | None:
         """Ask for a backup ZIP, check it and keep it for the next start. None if the reader cancelled."""
@@ -290,7 +427,7 @@ class Api:
         base = {"item": item, "series": {"id": series["id"], "title": series["title"], "kind": series["kind"],
                                          "direction": series["direction"], "anilist": series["anilist_state"]},
                 "previous": neighbour(index - 1), "next": neighbour(index + 1), "marks": self._library.marks(item_id)}
-        if isinstance(opened, Epub):
+        if isinstance(opened, (Epub, Txt)):
             return base | {"type": "epub", "rtl": opened.rtl,
                            "chapters": [{"href": c.href, "size": c.size, "linear": c.linear} for c in opened.chapters],
                            "toc": [{"label": t.label, "href": t.href, "level": t.level} for t in opened.toc()]}
@@ -303,23 +440,47 @@ class Api:
     def book_file(self, item_id: str, path: str) -> tuple[bytes, str]:
         """A file inside an EPUB, for the reader (asked by the server, not by the page)."""
         item = self._library.item(item_id)
-        if item["format"] != "epub":
+        if item["format"] not in ("epub", "txt"):
             raise KeyError(path)
-        book = self._library.files.get(item["path"], "epub")
-        assert isinstance(book, Epub)
+        book = self._library.files.get(item["path"], item["format"])
+        assert isinstance(book, (Epub, Txt))
         return book.read(path), book.media_type(path)
 
     def comic_page(self, item_id: str, number: int) -> tuple[bytes, str]:
         item = self._library.item(item_id)
-        if item["format"] == "epub":
+        if item["format"] in ("epub", "txt"):
             raise KeyError(number)
         comic = self._library.files.get(item["path"], item["format"])
         assert isinstance(comic, (Comic, Pdf))
         return comic.page(number)
 
+    def _pdf(self, item_id: str) -> Pdf:
+        item = self._library.item(item_id)
+        if item["format"] != "pdf":
+            raise AppError("This is not a PDF")
+        found = self._library.files.get(item["path"], "pdf")
+        assert isinstance(found, Pdf)
+        return found
+
+    def pdf_search(self, item_id: str, query: str) -> list[dict[str, Any]]:
+        if not isinstance(query, str) or len(query) > 200:
+            raise AppError("Unsupported search")
+        return self._pdf(item_id).search(query)
+
+    def pdf_text(self, item_id: str, page: int) -> str:
+        try:
+            return self._pdf(item_id).text(int(page))
+        except KeyError:
+            raise AppError("This page does not exist") from None
+
     def save_progress(self, item_id: str, position: dict[str, Any], progress: float, seconds: int = 0,
                       finished: bool = False) -> dict[str, Any]:
         return self._library.save_progress(item_id, position, progress, seconds, finished)
+
+    def search_marks(self, text: str) -> list[dict[str, Any]]:
+        if not isinstance(text, str) or len(text) > 300:
+            raise AppError("Unsupported search")
+        return self._library.search_marks(text)
 
     def all_marks(self) -> list[dict[str, Any]]:
         return self._library.recent_marks(1000)
@@ -390,7 +551,108 @@ class Api:
 
     def anilist_retry(self) -> int:
         self._db.run("UPDATE anilist_queue SET attempts = 0")
+        self._db.run("UPDATE anilist_follow_queue SET attempts = 0")
         return self._anilist.flush()
+
+    # Followed online titles
+
+    def follows(self) -> dict[str, Any]:
+        return {"follows": self._follows.all(), "unread": self._follows.unread_total(),
+                "watch": {**self._watch.state(), "sync": self._settings.get("watch_sync")}}
+
+    def follow_get(self, source_id: str, link: str) -> dict[str, Any] | None:
+        return self._follows.find(source_id, link)
+
+    def follow_title(self, source_id: str, link: str, info: dict[str, Any]) -> dict[str, Any]:
+        """Follow a title of an online source; AniList is asked for its entry, and TempestWatch told if AniList has none."""
+        kind = self._sources.store.info(source_id)["kind"]
+        follow = self._follows.follow(source_id, link, info if isinstance(info, dict) else {}, kind)
+        self._place(follow["id"])
+        self._changed()
+        return self._follows.get(follow["id"])
+
+    def unfollow(self, follow_id: str) -> None:
+        follow = self._follows.get(follow_id)
+        if self._goes_to_watch(follow):
+            self._tell_watch({**follow, "following": False})
+        self._follows.unfollow(follow_id)
+        self._changed()
+
+    def follow_read(self, source_id: str, link: str, chapter_url: str, chapter_name: str) -> dict[str, Any] | None:
+        """A chapter was read to the end online. None if the title is not followed."""
+        follow = self._follows.read(source_id, link, str(chapter_url), str(chapter_name))
+        if follow:
+            self._progress(follow)
+        return follow
+
+    def follow_mark(self, follow_id: str, chapters: list[dict[str, Any]], read: bool) -> dict[str, Any]:
+        follow = self._follows.set_read(follow_id, chapters if isinstance(chapters, list) else [], bool(read))
+        self._progress(follow)
+        return follow
+
+    def follow_checked(self, follow_id: str, chapters: list[dict[str, Any]], info: dict[str, Any] | None = None) -> dict[str, Any]:
+        follow = self._follows.checked(follow_id, chapters if isinstance(chapters, list) else [], info if isinstance(info, dict) else None)
+        if follow["new"]:
+            self._changed()
+        return follow
+
+    def follow_anilist_search(self, follow_id: str, text: str) -> list[dict[str, Any]]:
+        follow = self._follows.get(follow_id)
+        return self._anilist.search("lightnovel" if follow["kind"] == "novel" else "manga", text)
+
+    def follow_link(self, follow_id: str, media_id: int) -> dict[str, Any]:
+        self._follows.get(follow_id)
+        self._anilist.link_follow(follow_id, int(media_id))
+        return self._follows.get(follow_id)
+
+    def follow_unlink(self, follow_id: str, never: bool = False) -> dict[str, Any]:
+        """never: keep this title away from AniList; it goes to TempestWatch instead."""
+        self._anilist.unlink_follow(follow_id, never)
+        follow = self._follows.get(follow_id)
+        if never:
+            self._tell_watch(follow)
+        return follow
+
+    def follow_match(self, follow_id: str) -> dict[str, Any]:
+        follow = self._follows.get(follow_id)
+        if follow["anilist_state"] in ("off", "missing"):
+            self._db.update("follows", "id", follow_id, {"anilist_state": "none"})
+        self._place(follow_id)
+        return self._follows.get(follow_id)
+
+    def _place(self, follow_id: str) -> None:
+        """Find where the progress of a followed title goes: AniList if it knows the title, TempestWatch if not."""
+        if self._anilist.user() and self._settings.get("anilist_match"):
+            try:
+                self._anilist.match_follow(follow_id)
+            except AppError as problem:  # offline: AniList is asked again later
+                log.info("No AniList match for a followed title: %s", problem)
+                return
+        follow = self._follows.get(follow_id)
+        if self._goes_to_watch(follow):
+            self._tell_watch(follow)
+
+    def _goes_to_watch(self, follow: dict[str, Any]) -> bool:
+        """AniList cannot take it: not connected, AniList has no such title, or the user said so."""
+        return follow["anilist_state"] in ("missing", "off") or (follow["anilist_state"] == "none" and not self._anilist.user())
+
+    def _tell_watch(self, follow: dict[str, Any]) -> bool:
+        if not self._settings.get("watch_sync"):
+            return False
+        try:
+            source = self._sources.store.info(follow["source_id"])["name"]
+        except AppError:
+            source = ""
+        return self._watch.tell(follow, source)
+
+    def _progress(self, follow: dict[str, Any]) -> None:
+        if not follow.get("reached"):
+            return
+        if follow["anilist_state"] == "linked":
+            if self._settings.get("anilist_push"):
+                self._anilist.record_follow(follow["id"], follow["reached"])
+        elif self._goes_to_watch(follow):
+            self._tell_watch(follow)
 
 
 def _picture(data: str | None) -> bytes | None:

@@ -33,6 +33,8 @@ def test_trailing_numbers():
     assert parse("Frieren 013", trailing_is="chapter").chapter == 13
     assert parse("Frieren 013", trailing_is="volume").volume == 13
     assert parse("Frieren 013").volume is None
+    assert parse("Chapter 5: The Calm").chapter == 5  # chapter names of online sources
+    assert parse("Vol. 2: Spring").volume == 2
 
 
 def test_group_key_ignores_case_and_punctuation():

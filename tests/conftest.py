@@ -91,3 +91,25 @@ def make_pdf(path, pages=3, size=(300, 400)):
     document.save(str(path))
     document.close()
     return path
+
+
+def make_text_pdf(path, pages=("Storms gather over the sea.", "Lightning talks to the ground.")):
+    """A PDF with real text on each page (Helvetica, one line)."""
+    import ctypes
+
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    document = pdfium.PdfDocument.new()
+    for text in pages:
+        page = document.new_page(400, 300)
+        obj = raw.FPDFPageObj_NewTextObj(document.raw, b"Helvetica", ctypes.c_float(14))
+        encoded = (text + "\0").encode("utf-16-le")
+        raw.FPDFText_SetText(obj, ctypes.cast(ctypes.create_string_buffer(encoded, len(encoded)), ctypes.POINTER(raw.FPDF_WCHAR)))
+        raw.FPDFPageObj_Transform(obj, 1, 0, 0, 1, 40, 200)
+        raw.FPDFPage_InsertObject(page.raw, obj)
+        raw.FPDFPage_GenerateContent(page.raw)
+        page.close()
+    document.save(str(path))
+    document.close()
+    return path

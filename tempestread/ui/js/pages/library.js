@@ -4,6 +4,7 @@ import { chip, h, select } from '../dom.js';
 import { KINDS } from '../format.js';
 import { emptyLibrary, entries, tile } from '../parts.js';
 import { setSetting, state } from '../state.js';
+import { fold } from './search.js';
 
 const SORTS = [['opened', 'Sort: Last opened'], ['added', 'Sort: Recently added'], ['title', 'Sort: Title A–Z'], ['progress', 'Sort: Progress']];
 
@@ -21,14 +22,18 @@ export async function library(view) {
   const draw = () => {
     const settings = state.app.settings;
     const kind = view.query.get('kind');
-    const text = (view.query.get('q') ?? '').trim().toLowerCase();
+    const text = (view.query.get('q') ?? '').trim();
+    const words = fold(text).split(/\s+/).filter(Boolean);
     const sort = view.query.get('sort') ?? settings.library_sort;
     const status = view.query.get('status') ?? 'all';
+    const tag = view.query.get('tag');
     const inCollection = state.collections.find((c) => c.id === view.query.get('collection'));
     let cards = state.library;
     if (inCollection) cards = cards.filter((c) => inCollection.series.includes(c.id));
     if (kind) cards = cards.filter((c) => c.kind === kind || (kind === 'manga' && c.kind === 'comic'));
-    if (text) cards = cards.filter((c) => [c.title, c.author, ...c.items.map((i) => i.title)].some((v) => v?.toLowerCase().includes(text)));
+    const tags = [...new Set(cards.flatMap((c) => c.tags ?? []))].sort((a, b) => a.localeCompare(b));
+    if (tag) cards = cards.filter((c) => (c.tags ?? []).some((t) => t.toLowerCase() === tag.toLowerCase()));
+    if (words.length) cards = cards.filter((c) => { const all = fold([c.title, c.author, ...(c.tags ?? []), ...c.items.map((i) => i.title)].join(' ')); return words.every((w) => all.includes(w)); });
     let list = entries(cards);
     if (status !== 'all') list = list.filter((c) => c.state === status);
     list = sorted(list, sort);
@@ -46,6 +51,8 @@ export async function library(view) {
                          onchange: async (event) => { await setSetting('group_series', event.target.checked); draw(); } }), 'Group series'),
           state.collections.length > 0 && select([['', 'All collections'], ...state.collections.map((c) => [c.id, c.name])], inCollection?.id ?? '',
             (value) => go({ collection: value || null }), { 'aria-label': 'Collection' }),
+          (tags.length > 0 || tag) && select([['', 'All genres'], ...(tag && !tags.includes(tag) ? [tag] : []).map((t) => [t, t]), ...tags.map((t) => [t, t])], tag ?? '',
+            (value) => go({ tag: value || null }), { 'aria-label': 'Genre or tag' }),
           select(SORTS, sort, async (value) => { await setSetting('library_sort', value); go({ sort: null }); }))),
       h('div', { class: 'row wrap' },
         [['all', 'All'], ['reading', 'Reading'], ['unread', 'Unread'], ['finished', 'Finished'], ['on_hold', 'On Hold'], ['abandoned', 'Abandoned']]

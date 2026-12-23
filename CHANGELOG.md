@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Follow online titles: read chapters are marked, new chapters are looked for every few hours, “Following” and the Reading
+  Overview show them. Progress goes to AniList when the title is linked there, otherwise to TempestWatch (as manga, manhwa,
+  manhua, webtoon or light novel)
+- Downloads page: saved chapters with progress and size; pause, cancel, retry, read and show in folder
+- Search filters of online sources (genres, status, sort and the others an extension offers)
+- Genres and tags from EPUB subjects and ComicInfo, editable per series; library filter, search, favourite genres in Statistics
+- Notes and highlights export as a Markdown file, for one series or all, saved where you choose
+- TXT files, with chapters found by their headings
+- Webtoon strip: pages are no longer squeezed together, the strip scrolls and counts pages correctly
+- Online sources: Mangayomi JavaScript extensions for manga and novels, run sandboxed; repositories, options, browse, read online, save chapters as CBZ into the library
+  (searches get the source's default filters, search text is encoded, saved chapters no longer redraw the page)
+- Search inside PDFs with the match marked on the page; copy the text of PDF pages
+- One search for library, files, collections, bookmarks, notes and highlights
 - Endless scrolling in the EPUB reader: chapters follow each other and load while you scroll
 - Highlights in four colours, drawn in the text; notes on a selection are underlined
 - PDF files, shown page by page with their table of contents

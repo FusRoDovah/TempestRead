@@ -86,6 +86,60 @@ class Pdf:
                 self._cache.popitem(last=False)
         return data, "image/png"
 
+    def text(self, number: int) -> str:
+        """The text of one page, as far as the PDF has text (a scan has none)."""
+        if not 0 <= number < len(self.pages):
+            raise KeyError(number)
+        with PDFIUM:
+            page = self._doc[number]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    return textpage.get_text_range().replace("\r\n", "\n").replace("\r", "\n")
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+
+    def search(self, query: str, limit: int = 200) -> list[dict]:
+        """Places where text occurs: page, the words around it, and boxes on the page (fractions, top left origin)."""
+        query = " ".join(query.split())
+        if len(query) < 2:
+            return []
+        hits: list[dict] = []
+        with PDFIUM:
+            for number in self.pages:
+                page = self._doc[number]
+                try:
+                    width, height = page.get_size()
+                    upright = page.get_rotation() == 0
+                    textpage = page.get_textpage()
+                    try:
+                        searcher = textpage.search(query, match_case=False)
+                        while len(hits) < limit:
+                            found = searcher.get_next()
+                            if not found:
+                                break
+                            index, count = found
+                            before = textpage.get_text_range(max(0, index - 50), min(index, 50))
+                            after = textpage.get_text_range(index + count, 50)
+                            boxes = []
+                            if upright:
+                                for at in range(textpage.count_rects(index, count)):
+                                    left, bottom, right, top = textpage.get_rect(at)
+                                    boxes.append(_box(left, bottom, right, top, width, height))
+                            hits.append({"page": number, "before": _squash(before, end=True),
+                                         "match": " ".join(textpage.get_text_range(index, count).split()),
+                                         "after": _squash(after, start=True), "boxes": _merge(boxes)})
+                        searcher.close()
+                    finally:
+                        textpage.close()
+                finally:
+                    page.close()
+                if len(hits) >= limit:
+                    break
+        return hits
+
     def size(self, number: int) -> tuple[float, float]:
         with PDFIUM:
             page = self._doc[number]
@@ -121,3 +175,32 @@ class Pdf:
                 doc.close()
                 self._doc = None
             self._cache.clear()
+
+
+def _squash(text: str, start: bool = False, end: bool = False) -> str:
+    """Whitespace as single spaces, keeping one space next to the match if there was any."""
+    squashed = " ".join(text.split())
+    if end and text[-1:].isspace() and squashed:
+        squashed += " "
+    if start and text[:1].isspace() and squashed:
+        squashed = " " + squashed
+    return squashed
+
+
+def _box(left: float, bottom: float, right: float, top: float, width: float, height: float) -> list[float]:
+    """A rectangle in PDF points (origin bottom left) as fractions of the page (origin top left): x, y, w, h."""
+    w, h = max(width, 1), max(height, 1)
+    return [round(left / w, 5), round(1 - top / h, 5), round((right - left) / w, 5), round((top - bottom) / h, 5)]
+
+
+def _merge(boxes: list[list[float]]) -> list[list[float]]:
+    """Join the boxes of one line into one box, so a match is one mark per line."""
+    merged: list[list[float]] = []
+    for box in boxes:
+        last = merged[-1] if merged else None
+        if last and abs(last[1] - box[1]) < 0.004 and abs(last[3] - box[3]) < 0.006 and box[0] >= last[0] - 0.001:
+            right = max(last[0] + last[2], box[0] + box[2])
+            last[2] = round(right - last[0], 5)
+        else:
+            merged.append(list(box))
+    return merged

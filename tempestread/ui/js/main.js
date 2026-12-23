@@ -11,10 +11,14 @@ import { series } from './pages/series.js';
 import { marks } from './pages/marks.js';
 import { collection, collections } from './pages/collections.js';
 import { stats } from './pages/stats.js';
+import { search } from './pages/search.js';
+import { browse } from './pages/browse.js';
+import { downloads } from './pages/downloads.js';
+import { following, watchFollows } from './pages/follows.js';
 import { settings } from './pages/settings.js';
-import { openReader, closeReader, readerOpen } from './reader/reader.js';
+import { openReader, openOnline, closeReader, readerOpen } from './reader/reader.js';
 
-const PAGES = { home, library, series, marks, settings, collections, collection, stats };
+const PAGES = { home, library, series, marks, settings, collections, collection, stats, search, browse, downloads, following };
 const header = document.getElementById('header');
 const main = document.getElementById('main');
 let turn = 0;
@@ -30,6 +34,9 @@ function navigation(active, kind) {
     ['library?kind=manga', 'view_carousel', 'Manga & Comics', (counts.manga ?? 0) + (counts.comic ?? 0)],
     ['library?kind=book', 'menu_book', 'Books', counts.book ?? 0],
     ['collections', 'collections_bookmark', 'Collections', state.collections.length],
+    ['browse', 'travel_explore', 'Browse Online'],
+    ['following', 'notifications', 'Following', state.app.follows_unread || undefined],
+    ['downloads', 'download', 'Downloads'],
     ['marks', 'bookmark', 'Bookmarks & Notes'],
     ['stats', 'monitoring', 'Statistics'],
     ['settings', 'settings', 'Settings'],
@@ -52,10 +59,10 @@ function address() {
 }
 
 function searchBox(query) {
-  const input = h('input', { type: 'search', class: 'field', placeholder: 'Search the library by title, author or series…',
-                             'aria-label': 'Search the library', value: query.get('q') ?? '' });
+  const input = h('input', { type: 'search', class: 'field', placeholder: 'Search books, manga, collections, notes and highlights…',
+                             'aria-label': 'Search', value: query.get('q') ?? '' });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') location.hash = `#/library?q=${encodeURIComponent(input.value.trim())}`;
+    if (event.key === 'Enter') location.hash = `#/search?q=${encodeURIComponent(input.value.trim())}`;
   });
   return h('label', { class: 'search' }, icon('search'), input);
 }
@@ -63,7 +70,7 @@ function searchBox(query) {
 function importButton() {
   const run = (what) => attempt(async () => watchImport(await call('choose_import', { what })));
   const trigger = button('Import', (event) => menu(event.currentTarget, [
-    ['upload_file', 'Files (EPUB, PDF, CBZ, CBR, CB7)…', () => run('files')],
+    ['upload_file', 'Files (EPUB, PDF, TXT, CBZ, CBR, CB7)…', () => run('files')],
     ['create_new_folder', 'A folder…', () => run('folder')],
   ]), { style: 'primary', symbol: 'upload_file' });
   return trigger;
@@ -94,6 +101,11 @@ export async function show() {
   if (parts[0] === 'read' && parts[1]) {
     document.body.classList.add('reading');
     await openReader(parts[1]);
+    return;
+  }
+  if (parts[0] === 'online' && parts[1] && query.get('link') && query.get('chapter')) {
+    document.body.classList.add('reading');
+    await openOnline(parts[1], query.get('link'), query.get('chapter'));
     return;
   }
   if (readerOpen()) await closeReader();
@@ -145,6 +157,7 @@ async function start() {
   addEventListener('hashchange', show);
   show();
   watchImport(await call('import_state'));
+  watchFollows();
 }
 
 start();

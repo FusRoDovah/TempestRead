@@ -35,6 +35,12 @@ DEFAULTS: dict[str, Any] = {
     # AniList
     "anilist_push": True,
     "anilist_match": True,
+    # Online sources
+    "sources_adult": False,         # show extensions that a repository marks as adult
+    "download_folder": "",          # empty: Documents\TempestRead
+    "follow_check": True,           # look for new chapters of followed titles while TempestRead runs
+    # TempestWatch
+    "watch_sync": True,             # followed titles that AniList does not know go to TempestWatch
 }
 CHOICES: dict[str, tuple[Any, ...]] = {
     "start_page": ("home", "library", "manga", "books"),
@@ -68,6 +74,8 @@ def validate(key: str, value: Any) -> Any:
         low, high = RANGES[key]
         good = isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
         value = type(default)(value) if good and isinstance(default, int) else value
+    elif key == "download_folder":
+        good = isinstance(value, str) and len(value) < 1000 and (value == "" or (len(value) > 3 and value[1:3] == ":\\"))
     elif key == "manga_background":
         good = isinstance(value, str) and len(value) == 7 and value[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in value[1:])
     if not good:

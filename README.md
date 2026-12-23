@@ -9,7 +9,7 @@ From source, with Python 3.12 or newer: start `TempestRead.bat`. The first start
 
 ## What works
 
-- Import EPUB and PDF files, comic archives (CBZ/ZIP, CBR, CB7) and folders of pictures, one by one or a whole folder at
+- Import EPUB, PDF and TXT files, comic archives (CBZ/ZIP, CBR, CB7) and folders of pictures, one by one or a whole folder at
   once. Files stay where they are. CBR and CB7 are unpacked with the `tar` that comes with Windows 10 and 11 (or 7-Zip);
   plain `.rar` and `.7z` files are only read when you choose them one by one, not when a folder is imported.
 - Volumes of a light novel and chapters of a manga are grouped into one series. Grouping uses the series information in
@@ -18,22 +18,29 @@ From source, with Python 3.12 or newer: start `TempestRead.bat`. The first start
 - Kinds: light novel, book, manga, comic. EPUBs from light novel publishers or tagged “Light Novel” count as light novels;
   change the kind on the series page.
 - Covers and metadata from the files, your own covers, duplicate detection, missing files are marked.
+- Genres and tags: taken from the files (EPUB subjects, ComicInfo genres and tags) and editable on the series page.
+  Filter the library by genre; the search finds them too, and Statistics shows your favourite genres by reading time.
+- TXT files open in the ebook reader. Lines like “Chapter 3” or “Prologue” become chapters; without them the text is cut
+  into parts. UTF-8 (with or without BOM), UTF-16 and Windows-1252 are recognised.
 - EPUB reader: pages or endless scrolling (chapters follow each other), table of contents, chapter links, search inside
   the book, bookmarks, notes and highlights in four colours (select text, pick a colour; click a highlight to change it,
   add a note or remove it), font, size, line height, paragraph spacing, margins, text width, alignment, and the reader themes
   Tempest, Obsidian, Sepia and Paper. Scripts inside books never run.
 - Manga reader: right to left, left to right or vertical strip (webtoon), single or double pages, fit height, width or
   original size, zoom, page slider, preloading. The direction can be set per series.
-- PDF files open page by page in the same reader (left to right, with the PDF's table of contents). Text in PDFs can
-  not be selected or searched yet.
+- PDF files open page by page in the same reader (left to right, with the PDF's table of contents). Search inside the
+  PDF marks the match on its page; “Copy text” copies the text of the pages shown. Scanned PDFs have no text to search.
 - Progress is saved while you read and restored when you come back. Reading time, statuses (Unread, Reading, Finished,
   On Hold, Abandoned), favorites.
 - Reading Overview with what you are reading, new additions, statistics and recent notes. All bookmarks, notes and
-  highlights can be searched and exported as Markdown.
+  highlights can be searched and exported as a Markdown file: all of them (Bookmarks & Notes) or one series (its menu).
+- One search for everything in the bar at the top: library entries, single files, collections, bookmarks, notes and
+  highlights, filtered by kind. Accents do not matter (“shonen” finds “Shōnen”).
 - Collections: your own lists (“To Read”, “Favorite Manga”, …) with a description, a cover and your own order.
 - Statistics for everything, books or manga: reading time, the last 30 days, months, years, streaks, finished files and
   reading history. Only what TempestRead recorded is counted.
 - Backups: export everything into one ZIP file and restore it later (Settings → Data & Backup).
+- [Online sources](#online-sources): browse, read and save manga and light novels through Mangayomi extensions.
 - [AniList](#anilist) is updated when you finish a chapter or a volume.
 - Shared [Tempest themes](#themes).
 
@@ -56,6 +63,39 @@ From source, with Python 3.12 or newer: start `TempestRead.bat`. The first start
   normal login does not work, you can use your own client ID (redirect URL `http://localhost:48127/anilist`).
 - TempestWatch, if you use it, sees the new progress at its next sync with AniList.
 
+## Online sources
+
+TempestRead runs [Mangayomi](https://github.com/kodjodevf/mangayomi) extensions written in JavaScript, for manga and
+novels (not anime, and not the Dart ones). It comes without any repository: in Settings → Online Sources, add the
+`index.json` of a repository you trust (an https address, or a file on this computer), then install extensions from it.
+
+- Browse Online: popular, latest and search for each source, the page of a title with its chapters.
+- Search with the source's own filters (genres, status, sort, …): “Filters” next to the search field. A search with
+  filters needs no text.
+- Read a chapter online in the manga reader, or the text of a novel chapter in the reader's colours and font.
+- Follow a title: its chapters are marked read as you finish them (or by hand; right click marks all before it),
+  TempestRead looks for new chapters every few hours while it runs, and “Following” and the Reading Overview show what is
+  new. Progress goes to [AniList](#anilist) when the title is linked there (found by itself, or chosen), and to
+  [TempestWatch](#tempestwatch) when AniList does not know it.
+- Save chapters (manga): each one becomes a CBZ file with ComicInfo.xml in the folder chosen in the settings
+  (default `Documents\TempestRead`) and is added to the library like any other file, with progress and AniList.
+- Downloads shows every saved chapter with its progress; pause and resume, cancel, retry what failed, open what is done.
+- Options of an extension (its own settings) and the adult filter are in the settings.
+
+How it is kept safe: every extension runs in its own sandboxed frame without an origin, without network access and
+without access to TempestRead. Its requests go to TempestRead, which makes them itself: only http(s), never to this
+computer or the local network (except the extension's own website, if that is local), with each redirect checked,
+30 seconds and 32 MB at most. An extension that computes for 10 seconds without a break is stopped. Pictures are passed
+through TempestRead and only shown if they really are pictures. Text from websites is only ever shown as text.
+
+## TempestWatch
+
+Followed online titles that AniList does not know (or that you keep away from AniList with “Not on AniList”) are added
+to [TempestWatch](https://github.com/FusRoDovah/TempestWatch) as manga, manhwa, manhua, webtoon or light novel, with the
+furthest chapter you read; without an AniList login every followed title goes there. TempestRead leaves small files in
+the folder `TempestRead` inside TempestWatch's data folder, so neither program needs the other to run. Switch it off with
+“Send to TempestWatch” in Settings → Online Sources (or in TempestWatch). Progress is never taken back there.
+
 ## Themes
 
 TempestRead uses the [Tempest theme system](https://github.com/FusRoDovah/TempestThemes): “Follow Tempest” shows the theme
@@ -70,8 +110,7 @@ The AniList access is stored encrypted for your Windows user (`keys.dat`).
 
 ## Not there yet
 
-Text selection and search in PDFs, TXT and MOBI/AZW3, online sources and extensions (Mangayomi compatibility), downloads,
-sync between devices, a mobile version. See [docs/architecture.md](docs/architecture.md).
+Highlights in PDFs, MOBI/AZW3, saving novel chapters, sync between devices, a mobile version. See [docs/architecture.md](docs/architecture.md).
 
 ## Development
 

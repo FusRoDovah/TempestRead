@@ -14,7 +14,7 @@ from tempestread.core.errors import AppError
 from tempestread.system import single_instance
 
 log = logging.getLogger("tempestread")
-BOOK_TYPES = ("Books and comics (*.epub;*.pdf;*.cbz;*.cbr;*.cb7;*.zip;*.rar;*.7z)", "EPUB (*.epub)", "PDF (*.pdf)",
+BOOK_TYPES = ("Books and comics (*.epub;*.pdf;*.txt;*.cbz;*.cbr;*.cb7;*.zip;*.rar;*.7z)", "EPUB (*.epub)", "PDF (*.pdf)", "Text (*.txt)",
               "Comic archives (*.cbz;*.cbr;*.cb7;*.zip;*.rar;*.7z)")
 
 
@@ -55,6 +55,11 @@ def main() -> None:
             from datetime import date
             chosen = window.create_file_dialog(webview.FileDialog.SAVE, save_filename=f"TempestRead backup {date.today()}.zip",
                                                file_types=("Backup (*.zip)",))
+            chosen = [chosen] if isinstance(chosen, str) else chosen
+        elif what.startswith("save-notes:"):
+            name = "".join(c for c in what.split(":", 1)[1] if c not in '<>:"/\\|?*').strip()[:100] or "TempestRead"
+            chosen = window.create_file_dialog(webview.FileDialog.SAVE, save_filename=f"{name} notes.md",
+                                               file_types=("Markdown (*.md)", "Text (*.txt)"))
             chosen = [chosen] if isinstance(chosen, str) else chosen
         elif what == "open-backup":
             chosen = window.create_file_dialog(webview.FileDialog.OPEN, file_types=("Backup (*.zip)",))

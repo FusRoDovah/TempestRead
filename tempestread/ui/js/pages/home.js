@@ -46,6 +46,16 @@ export async function home(view) {
     reading.length
       ? h('div', { class: 'hero' }, featured(reading[0]), h('div', { class: 'stack loose' }, reading.slice(1, 4).map(mini)))
       : h('div', { class: 'notice' }, icon('info', 'accent'), 'Nothing is being read right now. Pick something from the library below.')));
+  const followed = await call('follows').catch(() => ({ follows: [] }));
+  const fresh = followed.follows.filter((f) => f.unread > 0);
+  if (fresh.length) {
+    blocks.push(h('section', {},
+      h('div', { class: 'heading' }, h('h2', {}, 'New Chapters'), h('a', { class: 'btn ghost small', href: '#/following' }, 'Following', icon('chevron_right'))),
+      h('div', { class: 'list' }, fresh.slice(0, 6).map((f) => h('a', { class: 'card link line', href: `#/browse/${f.source_id}/title?link=${encodeURIComponent(f.link)}` },
+        icon('notifications_active', 'accent'), h('div', { class: 'grow' }, h('h3', {}, f.name),
+          h('span', { class: 'small soft' }, [f.latest_name && `Latest: ${f.latest_name}`, f.last_name && `last read: ${f.last_name}`].filter(Boolean).join(' · '))),
+        h('span', { class: 'tag good' }, `${f.unread} new`))))));
+  }
   if (data.unsure.length) {
     blocks.push(h('section', {},
       h('div', { class: 'heading' }, h('h2', {}, 'AniList needs your choice'),

@@ -111,4 +111,40 @@ STEPS = [
     );
     CREATE INDEX collection_series_series ON collection_series (series_id);
     """,
+    # 4: genres and tags of a series; online titles that are followed, with their own reading progress.
+    """
+    ALTER TABLE series ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';   -- JSON list of genres and tags
+
+    CREATE TABLE follows (
+        id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL,
+        link TEXT NOT NULL,              -- the title's address as the extension gives it
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,              -- manga or novel (the extension's kind)
+        cover_url TEXT NOT NULL DEFAULT '',
+        website TEXT NOT NULL DEFAULT '',
+        genres TEXT NOT NULL DEFAULT '[]',
+        read TEXT NOT NULL DEFAULT '[]', -- JSON list of the addresses of chapters read
+        last_url TEXT, last_name TEXT, last_number REAL, last_read TEXT,
+        chapters INTEGER NOT NULL DEFAULT 0,   -- at the last check
+        unread INTEGER NOT NULL DEFAULT 0,     -- chapters newer than the last one read, at the last check
+        latest_name TEXT NOT NULL DEFAULT '',
+        checked TEXT,
+        anilist_id INTEGER,
+        anilist_state TEXT NOT NULL DEFAULT 'none',   -- none, linked, unsure, off
+        anilist_title TEXT,
+        anilist_candidates TEXT,
+        added TEXT NOT NULL,
+        UNIQUE (source_id, link)
+    );
+
+    -- Progress of followed titles that still has to reach AniList.
+    CREATE TABLE anilist_follow_queue (
+        follow_id TEXT PRIMARY KEY REFERENCES follows (id) ON DELETE CASCADE,
+        chapters INTEGER,
+        day TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        problem TEXT
+    );
+    """,
 ]

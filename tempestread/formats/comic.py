@@ -15,7 +15,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from tempestread.core.errors import AppError
@@ -40,6 +40,7 @@ class ComicInfo:
     publisher: str = ""
     language: str = ""
     rtl: bool | None = None
+    genres: list[str] = field(default_factory=list)
 
 
 def picture_type(name: str) -> str | None:
@@ -158,6 +159,7 @@ class Comic:
         found.series, found.title, found.writer = text("Series"), text("Title"), text("Writer")
         found.summary, found.publisher, found.language = text("Summary"), text("Publisher"), text("LanguageISO")
         found.number, found.volume = _float(text("Number")), _float(text("Volume"))
+        found.genres = [g.strip() for g in (text("Genre") + "," + text("Tags")).split(",") if g.strip()]
         manga = text("Manga").lower()
         found.rtl = True if manga == "yesandrighttoleft" else None
         return found

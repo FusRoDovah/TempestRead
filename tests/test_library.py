@@ -173,3 +173,63 @@ def test_statistics(library, db, tmp_path):
     assert pictures["history"] == []  # never opened in the reader
     with pytest.raises(AppError):
         library.statistics("everything")
+
+
+def test_search_marks(library, tmp_path):
+    make_epub(tmp_path / "a.epub", title="Storm Book")
+    library.import_paths([str(tmp_path / "a.epub")])
+    item = library.library()[0]["items"][0]
+    library.add_mark(item["id"], "highlight", {"chapter": 0, "fraction": 0}, "Chapter 1", "Lightning over the sea", color="blue")
+    library.add_mark(item["id"], "note", {"chapter": 1, "fraction": 0}, "Chapter 2", "", "100% sure about_this")
+    assert [m["quote"] for m in library.search_marks("SEA lightning")] == ["Lightning over the sea"]
+    assert len(library.search_marks("storm book")) == 2  # the book's title counts
+    assert [m["note"] for m in library.search_marks("100%")] == ["100% sure about_this"]
+    assert library.search_marks("_") and library.search_marks("10_%") == []
+    assert library.search_marks("   ") == []
+
+
+def test_marks_markdown(library, tmp_path):
+    make_epub(tmp_path / "a.epub", title="Storm Book")
+    library.import_paths([str(tmp_path / "a.epub")])
+    series = library.library()[0]
+    item = series["items"][0]
+    with pytest.raises(AppError):
+        library.marks_markdown("nope")
+    assert library.marks_markdown(series["id"])[1] == 0
+    library.add_mark(item["id"], "highlight", {"chapter": 0, "fraction": 0}, "Chapter 1", "Lightning\nover the sea", color="blue")
+    library.add_mark(item["id"], "note", {"chapter": 1, "fraction": 0}, "Chapter 2", "", "my thought")
+    text, count = library.marks_markdown(series["id"])
+    assert count == 2 and text.startswith("# Notes and highlights: Storm Book")
+    assert "**Highlight (blue)** · Chapter 1" in text and "  > Lightning\n  > over the sea" in text and "  my thought" in text
+    everything, count = library.marks_markdown()
+    assert count == 2 and "## Storm Book" in everything
+
+
+def test_genres_and_tags(library, db, tmp_path):
+    make_epub(tmp_path / "a.epub", title="Storm Book", subjects=("Fantasy / Adventure", "Fiction", "fantasy; Isekai"))
+    make_cbz(tmp_path / "Gamma 001.cbz", comicinfo="<ComicInfo><Series>Gamma</Series><Genre>Action, Drama</Genre><Tags>Isekai</Tags></ComicInfo>")
+    library.import_paths([str(tmp_path)])
+    cards = {c["title"]: c for c in library.library()}
+    assert cards["Storm Book"]["tags"] == ["Fantasy", "Adventure", "Isekai"]
+    assert cards["Gamma"]["tags"] == ["Action", "Drama", "Isekai"]
+    changed = library.update_series(cards["Gamma"]["id"], {"tags": [" Action ", "action", "Seinen", ""]})
+    assert changed["tags"] == ["Action", "Seinen"]
+    book = cards["Storm Book"]["items"][0]
+    db.run("INSERT INTO sessions (item_id, day, seconds) VALUES (?, ?, ?)", book["id"], "2026-12-20", 600)
+    assert library.statistics("all")["genres"][:1] == [{"genre": "Fantasy", "seconds": 600}]
+
+
+def test_text_files(library, tmp_path):
+    (tmp_path / "Plain Tale.txt").write_text("Chapter 1\n\nIt began.\n\nChapter 2\n\nIt <ended> & stopped.\n", encoding="utf-8-sig")
+    (tmp_path / "Old.txt").write_bytes("Caf\xe9 au lait\n\n".encode("cp1252") * 3)
+    added = library.import_paths([str(tmp_path)])
+    assert len(added.added) == 2, added.failed
+    cards = {c["title"]: c for c in library.library()}
+    assert cards["Plain Tale"]["items"][0]["format"] == "txt" and cards["Plain Tale"]["kind"] == "book"
+
+    from tempestread.formats.txt import Txt
+    tale = Txt(tmp_path / "Plain Tale.txt")
+    assert [t.label for t in tale.toc()] == ["Chapter 1", "Chapter 2"]
+    page = tale.read(tale.chapters[1].href).decode()
+    assert "It &lt;ended&gt; &amp; stopped." in page and "<h2>Chapter 2</h2>" in page
+    assert "Café au lait" in Txt(tmp_path / "Old.txt").read(Txt(tmp_path / "Old.txt").chapters[0].href).decode()

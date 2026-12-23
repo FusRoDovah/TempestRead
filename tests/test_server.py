@@ -1,6 +1,7 @@
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -29,6 +30,9 @@ def server(api, tmp_path):
 
 def ask(url, body=None, **headers):
     data = None if body is None else json.dumps(body).encode()
+    if data is not None and "Origin" not in headers:
+        parts = urllib.parse.urlsplit(url)
+        headers["Origin"] = f"{parts.scheme}://{parts.netloc}"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data, headers)) as reply:
             return reply.status, reply.read(), reply.headers
@@ -83,6 +87,15 @@ def test_strangers_are_refused(server):
     assert call(root, "_close")["ok"] is False
     assert call(root, "library", {"x": 1})["ok"] is False
     assert ask(f"{root}/index.html")[0] == 200
+    # only TempestRead's own page may call: not a sandboxed frame ("null"), not another website, not without origin
+    assert ask(f"{root}/api/library", {}, Origin="null")[0] == 404
+    assert ask(f"{root}/api/library", {}, Origin="https://evil.example")[0] == 404
+    request = urllib.request.Request(f"{root}/api/library", b"{}")
+    try:
+        urllib.request.urlopen(request)
+        raise AssertionError("a call without origin was answered")
+    except urllib.error.HTTPError as problem:
+        assert problem.code == 404
 
 
 def test_settings_and_themes(server):
@@ -108,3 +121,17 @@ def test_login_without_client_id_uses_watch_registration(api):
         assert api.anilist()["login"]["waiting"]
     finally:
         api.cancel_login()
+
+
+def test_source_runner_is_sandboxed(server):
+    root = server.url.rsplit("/", 1)[0]
+    status, body, headers = ask(f"{root}/sources/runner.html")
+    policy = headers["Content-Security-Policy"]
+    assert status == 200 and b"runner.js" in body
+    assert "sandbox allow-scripts" in policy and "allow-same-origin" not in policy and "default-src 'none'" in policy
+    status, _, headers = ask(f"{root}/sources/runner.js")
+    assert status == 200 and "sandbox allow-scripts" in headers["Content-Security-Policy"]
+    # the main page is not sandboxed, and only the runner may use eval
+    assert "unsafe-eval" not in ask(f"{root}/index.html")[2]["Content-Security-Policy"]
+    assert ask(f"{root}/remote/unknown0token")[0] == 404
+    assert ask(f"{root}/remote/../index.html")[0] == 404

@@ -2,19 +2,8 @@
 
 import { call } from '../api.js';
 import { attempt, button, confirm, empty, h, icon, iconButton } from '../dom.js';
-import { MARK_COLORS, MARK_ICONS, MARK_KINDS } from '../format.js';
-
-function exportText(marks) {
-  const lines = ['# TempestRead — Bookmarks, Notes & Highlights', ''];
-  let last = null;
-  for (const mark of [...marks].sort((a, b) => a.item_title.localeCompare(b.item_title) || a.created.localeCompare(b.created))) {
-    if (mark.item_title !== last) { lines.push(`## ${mark.item_title}`, ''); last = mark.item_title; }
-    lines.push(`- ${MARK_KINDS[mark.kind] ?? mark.kind}${mark.color ? ` (${mark.color})` : ''} · ${mark.label} · ${mark.created.slice(0, 10)}`);
-    if (mark.quote) lines.push(`  > ${mark.quote.replace(/\n/g, ' ')}`);
-    if (mark.note) lines.push(`  ${mark.note.replace(/\n/g, '\n  ')}`);
-  }
-  return lines.join('\n') + '\n';
-}
+import { MARK_COLORS, MARK_ICONS } from '../format.js';
+import { exportMarks } from './series.js';
 
 export async function marks(view) {
   let all = await call('all_marks');
@@ -29,14 +18,9 @@ export async function marks(view) {
       again.focus();
       again.setSelectionRange(at, at);
     } });
-    const download = () => {
-      const link = h('a', { href: URL.createObjectURL(new Blob([exportText(shown)], { type: 'text/markdown' })), download: 'TempestRead notes.md' });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    };
     view.show(h('section', {},
       h('div', { class: 'heading' }, h('h1', {}, `Bookmarks, Notes & Highlights (${all.length})`),
-        h('div', { class: 'row' }, search, button('Export', download, { symbol: 'download', disabled: !shown.length }))),
+        h('div', { class: 'row' }, search, button('Export all…', () => exportMarks(), { symbol: 'download', disabled: !all.length }))),
       shown.length ? h('div', { class: 'list' }, shown.map((mark) => h('div', { class: 'card line' },
         h('span', { style: mark.color ? `color: ${MARK_COLORS[mark.color]}` : '' }, icon(MARK_ICONS[mark.kind] ?? 'bookmark', mark.color ? 'big' : 'violet big')),
         h('a', { class: 'grow stack', style: 'gap: 4px', href: `#/read/${mark.item_id}?mark=${mark.id}` },

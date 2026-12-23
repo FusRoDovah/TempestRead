@@ -96,3 +96,20 @@ def test_broken_pdf(tmp_path):
     bad.write_bytes(b"%PDF-1.4 nothing")
     with pytest.raises(Exception, match="cannot be read"):
         Pdf(bad)
+
+
+def test_pdf_text_and_search(tmp_path):
+    from .conftest import make_text_pdf
+
+    book = Pdf(make_text_pdf(tmp_path / "t.pdf"))
+    assert book.text(1).strip() == "Lightning talks to the ground."
+    hits = book.search("THE")
+    assert [h["page"] for h in hits] == [0, 0, 1]  # "gather" has it too
+    first = hits[1]
+    assert first["match"] == "the" and first["before"].endswith("gather over ") and first["after"].startswith(" sea")
+    x, y, w, h = first["boxes"][0]
+    assert 0 < x < 1 and 0.2 < y < 0.45 and 0 < w < 0.2 and 0 < h < 0.1  # text sits 100pt from the top of 300
+    assert book.search("x") == [] and book.search("nowhere") == []
+    with pytest.raises(KeyError):
+        book.text(5)
+    book.close()

@@ -29,6 +29,11 @@ POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inlin
 # Pages of books: no scripts at all, shown only inside TempestRead's own reader.
 BOOK_POLICY = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
                "media-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'")
+# The frame that runs one online source: its own scripts and eval, nothing else, and sandboxed even if opened alone.
+RUNNER_POLICY = ("default-src 'none'; script-src 'self' 'unsafe-eval'; base-uri 'none'; form-action 'none'; "
+                 "frame-ancestors 'self'; sandbox allow-scripts")
+# Pictures of online sources, passed through: never anything that could run.
+PICTURE_POLICY = "default-src 'none'; sandbox"
 LARGEST = 150_000_000
 
 
@@ -52,7 +57,8 @@ def call(api: Any, name: str, values: Any) -> dict[str, Any]:
 
 class Server:
     def __init__(self, api: Any, pages: Path, covers: Path, port: int = 0, key: str | None = None) -> None:
-        """api also answers book_file(item_id, path) and comic_page(item_id, number) with (bytes, media type)."""
+        """api also answers book_file(item_id, path), comic_page(item_id, number) and remote_picture(token)
+        with (bytes, media type)."""
         from tempest_themes import data_dir
 
         self.key = key or secrets.token_urlsafe(24)
@@ -91,6 +97,9 @@ class Server:
                 if len(parts) > 2 and parts[0] in ("book", "page") and path:
                     self._book(parts)
                     return
+                if len(parts) == 2 and parts[0] == "remote" and parts[1].isalnum():
+                    self._remote(parts[1])
+                    return
                 if parts and parts[0] == "covers":
                     root, rest = covers, parts[1:]
                 elif len(parts) > 2 and parts[0] == "tt" and parts[1] in THEME_FILES:
@@ -99,7 +108,9 @@ class Server:
                     root, rest = pages, parts
                 file = root.joinpath(*rest) if safe and rest else None
                 if file and file.suffix in TYPES and file.is_file():
-                    self._send(file.read_bytes(), TYPES[file.suffix], keep=root is covers or file.suffix in (".woff2", ".ttf"))
+                    runner = root is pages and rest[0] == "sources"
+                    self._send(file.read_bytes(), TYPES[file.suffix], keep=root is covers or file.suffix in (".woff2", ".ttf"),
+                               policy=RUNNER_POLICY if runner else POLICY)
                 else:
                     self._send(b"Not found", "text/plain", 404)
 
@@ -120,10 +131,33 @@ class Server:
                     return
                 self._send(data, kind, keep=parts[0] == "page", policy=BOOK_POLICY)
 
+            def _remote(self, token: str) -> None:
+                """A picture of an online source (cover or page), fetched by the program for the page."""
+                try:
+                    data, kind = api.remote_picture(token)
+                except (KeyError, AppError):
+                    self._send(b"Not found", "text/plain", 404)
+                    return
+                except Exception:
+                    log.exception("A picture of a source could not be fetched")
+                    self._send(b"Not found", "text/plain", 404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "private, max-age=86400")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", PICTURE_POLICY)
+                self.end_headers()
+                self.wfile.write(data)
+
             def do_POST(self) -> None:
                 path = self._path()
                 length = int(self.headers.get("Content-Length") or 0)
-                if path is None or not path.startswith("api/") or length > LARGEST:
+                # Calls come only from TempestRead's own page. A sandboxed frame (an online source) has another
+                # origin ("null"), so it cannot call anything, even if it knows the address.
+                origins = (f"http://127.0.0.1:{outer.port}", f"http://localhost:{outer.port}")
+                if path is None or not path.startswith("api/") or length > LARGEST or self.headers.get("Origin") not in origins:
                     self.close_connection = True
                     self._send(b"Not found", "text/plain", 404)
                     return

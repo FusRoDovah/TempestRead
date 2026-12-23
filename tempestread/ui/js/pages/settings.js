@@ -4,9 +4,10 @@ import { call } from '../api.js';
 import { attempt, button, h, icon, select, toast } from '../dom.js';
 import { paintTheme } from '../tempest.js';
 import { loadLibrary, setSetting, state } from '../state.js';
+import { sourcesPart } from './sources.js';
 
 const SECTIONS = [['appearance', 'palette', 'Appearance'], ['library', 'local_library', 'Library'], ['reader', 'auto_stories', 'Ebook Reader'],
-  ['manga', 'view_carousel', 'Manga Reader'], ['anilist', 'sync', 'AniList'], ['data', 'backup', 'Data & Backup'], ['about', 'info', 'About']];
+  ['manga', 'view_carousel', 'Manga Reader'], ['sources', 'travel_explore', 'Online Sources'], ['anilist', 'sync', 'AniList'], ['data', 'backup', 'Data & Backup'], ['about', 'info', 'About']];
 
 const setting = (title, hint, control) => h('div', { class: 'setting' },
   h('div', { class: 'text' }, h('strong', {}, title), hint && h('span', { class: 'small' }, hint)), h('div', { class: 'control' }, control));
@@ -56,7 +57,7 @@ function libraryPart() {
     setting('Group series', 'Volumes and chapters of one work are shown as one entry. Single series can still be split on their page.',
       toggle('group_series', () => loadLibrary())),
     setting('Start page', null, choice('start_page', [['home', 'Reading Overview'], ['library', 'Library']])),
-    h('p', { class: 'small soft' }, 'Supported: EPUB, PDF, comic archives (CBZ, ZIP, CBR, CB7; plain RAR and 7z when chosen one by one) and folders of pictures (JPEG, PNG, WEBP, GIF, AVIF). Files stay where they are; removing an entry never deletes a file.'),
+    h('p', { class: 'small soft' }, 'Supported: EPUB, PDF, TXT, comic archives (CBZ, ZIP, CBR, CB7; plain RAR and 7z when chosen one by one) and folders of pictures (JPEG, PNG, WEBP, GIF, AVIF). Files stay where they are; removing an entry never deletes a file.'),
   ];
 }
 
@@ -167,7 +168,7 @@ function about() {
 export async function settings(view) {
   const section = SECTIONS.some(([key]) => key === view.parts[0]) ? view.parts[0] : 'appearance';
   const redraw = async () => {
-    const build = { appearance, library: libraryPart, reader: readerPart, manga: mangaPart, anilist: () => anilistPart(view), data: () => dataPart(view), about }[section];
+    const build = { appearance, library: libraryPart, reader: readerPart, manga: mangaPart, sources: () => sourcesPart(view), anilist: () => anilistPart(view), data: () => dataPart(view), about }[section];
     const content = await build();
     if (!view.current()) return;
     view.show(h('div', { class: 'settings' },
