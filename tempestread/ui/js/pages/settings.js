@@ -188,5 +188,7 @@ export async function settings(view) {
   };
   view.redraw = redraw;
   await redraw();
-  return section === 'anilist' ? redraw : null;
+  // The library changed (a chapter downloaded, a followed title checked, ...): only the AniList part shows anything of it.
+  // Drawing the other parts again would throw away what is being typed or scrolled, again and again during downloads.
+  return section === 'anilist' ? redraw : () => {};
 }

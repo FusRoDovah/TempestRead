@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Settings no longer redraw again and again while chapters download or followed titles are checked; what you type or
+  where you scrolled stays
+
 ## 0.3.1
 
 - Source repositories in the newer Mangayomi format work (scripts named by `pkgPath`, like

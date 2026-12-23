@@ -277,7 +277,7 @@ export async function browse(view) {
     view.show(h('section', {}, h('div', { class: 'heading' }, h('h1', {}, 'Browse')),
       empty('travel_explore', 'No online sources yet. Add a Mangayomi repository and install extensions in the settings.',
         button('Online Sources', () => { location.hash = '#/settings/sources'; }, { style: 'primary', symbol: 'settings' }))));
-    return null;
+    return () => {};
   }
   const wanted = view.parts[0] ?? lastSource;
   const id = installed.some((e) => e.id === wanted) ? wanted : installed[0].id;
