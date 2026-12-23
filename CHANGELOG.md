@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Follow online titles: read chapters are marked, new chapters are looked for every few hours, “Following” and the Reading
   Overview show them. Progress goes to AniList when the title is linked there, otherwise to TempestWatch (as manga, manhwa,
