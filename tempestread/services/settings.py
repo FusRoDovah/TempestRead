@@ -39,8 +39,9 @@ DEFAULTS: dict[str, Any] = {
     "sources_adult": False,         # show extensions that a repository marks as adult
     "download_folder": "",          # empty: Documents\TempestRead
     "follow_check": True,           # look for new chapters of followed titles while TempestRead runs
-    # TempestWatch
+    # Other Tempest apps
     "watch_sync": True,             # followed titles that AniList does not know go to TempestWatch
+    "home_share": True,             # TempestHome may show what is being read (services/shared.py)
 }
 CHOICES: dict[str, tuple[Any, ...]] = {
     "start_page": ("home", "library", "manga", "books"),

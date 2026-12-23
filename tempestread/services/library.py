@@ -266,6 +266,18 @@ class Library:
                 result.series.append(series_id)
         return result
 
+    def find_file(self, path: Path) -> str | None:
+        """The item of this file: by its path, or by its content when it was moved or copied."""
+        wanted = os.path.normcase(os.path.abspath(path))
+        for row in self._db.rows("SELECT id, path FROM items"):
+            if os.path.normcase(os.path.abspath(row["path"])) == wanted:
+                return row["id"]
+        try:
+            print_ = fingerprint(path)
+        except OSError:
+            return None
+        return self._db.value("SELECT id FROM items WHERE fingerprint = ?", print_)
+
     def _add(self, meta: Found, print_: str) -> tuple[str, str, bool]:
         item_id = new_id()
         cover = self._save_cover(item_id, meta.cover, meta.cover_type)

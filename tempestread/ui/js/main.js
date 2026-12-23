@@ -145,6 +145,25 @@ window.libraryChanged = async () => {
   }, 150);
 };
 
+// Files given from outside: "Open with TempestRead" in Explorer, or a book TempestHome lists.
+let opening = false;
+window.openGiven = async () => {
+  if (opening) return;
+  opening = true;
+  try {
+    let next;
+    let item = null;
+    while ((next = await call('take_open'))) {
+      if (next.error) toast(next.error, { failed: true, time: 8000 }); else item = next.item;
+    }
+    if (item) { await loadLibrary(); location.hash = `#/read/${item}`; }
+  } catch (problem) {
+    toast(problem.message, { failed: true });
+  } finally {
+    opening = false;
+  }
+};
+
 async function start() {
   try {
     state.app = await call('app');
@@ -158,6 +177,7 @@ async function start() {
   show();
   watchImport(await call('import_state'));
   watchFollows();
+  window.openGiven();
 }
 
 start();

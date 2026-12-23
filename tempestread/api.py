@@ -26,6 +26,7 @@ from tempestread.sources.service import Sources
 from tempestread.services.collections import Collections
 from tempestread.services.library import Library
 from tempestread.services.settings import Settings
+from tempestread.services.shared import Shared
 from tempestread.services.themes import Themes
 from tempestread.services.follows import Follows
 from tempestread.services.watch import Watch
@@ -34,6 +35,7 @@ from tempestread.system.secrets import Secrets
 
 log = logging.getLogger(__name__)
 LARGEST_COVER = 15_000_000
+SHARE_EVERY = 30  # seconds between looks whether what TempestHome is shown changed
 
 
 class Api:
@@ -64,6 +66,10 @@ class Api:
         self._job: dict[str, Any] = {"running": False, "done": 0, "total": 0, "result": None, "error": None}
         self._job_lock = threading.Lock()
         self._library.on_finished.append(self._finished)
+        self._shared = Shared(self._library, self._follows, self._settings, self._themes.store.root)
+        self._stop = threading.Event()
+        self._opening: list[str] = []   # files given from outside (Explorer, TempestHome) still to open
+        self._opening_lock = threading.Lock()
 
     def _changed(self) -> None:
         self._version += 1
@@ -84,8 +90,21 @@ class Api:
         self._anilist.start(lambda: self._settings.get("anilist_match"))
         if self._on_theme:
             self._themes.watch(self._on_theme)
+        threading.Thread(target=self._share, daemon=True, name="share").start()
+
+    def _share(self) -> None:
+        """Keeps the file TempestHome reads up to date while TempestRead runs."""
+        while not self._stop.is_set():
+            try:
+                self._shared.write()
+            except Exception:
+                if self._stop.is_set():
+                    return  # the library was closed in the middle of it
+                log.exception("Sharing with TempestHome failed")
+            self._stop.wait(SHARE_EVERY)
 
     def _close(self) -> None:
+        self._stop.set()
         self._anilist.close()
         self._login.cancel()
         self._themes.close()
@@ -106,7 +125,47 @@ class Api:
         settings = self._settings.set(key, value)
         if key == "anilist_match" and value:
             self._anilist.wake()
+        if key == "home_share":
+            try:
+                self._shared.write()  # switching off removes the shared file at once
+            except OSError:
+                log.warning("The file shared with TempestHome could not be changed", exc_info=True)
         return settings
+
+    # Files given from outside: "Open with TempestRead", or a book TempestHome lists
+
+    def _ask_open(self, path: str) -> None:
+        """Remembers a file to open; the page takes it with take_open."""
+        with self._opening_lock:
+            self._opening.append(str(path))
+
+    def take_open(self) -> dict[str, Any] | None:
+        """The next file given from outside, imported if it is new: {"item": id} or {"error": text}; None when there is none."""
+        with self._opening_lock:
+            if not self._opening:
+                return None
+            path = self._opening.pop(0)
+        try:
+            return {"item": self._open_file(path)}
+        except AppError as problem:
+            return {"error": str(problem)}
+
+    def _open_file(self, path: str) -> str:
+        """The item of a file, which is added to the library first when it is not in it yet."""
+        file = Path(path)
+        if not file.exists():
+            raise AppError(f"{file.name or path} was not found")
+        found = self._library.find_file(file)
+        if found:
+            return found
+        result = self._library.import_paths([str(file)])
+        if not result.added:
+            reason = result.failed[0]["reason"] if result.failed else "TempestRead cannot read this kind of file"
+            raise AppError(f"{file.name} could not be opened: {reason}")
+        if result.series and self._anilist.user() and self._settings.get("anilist_match"):
+            self._anilist.wake()
+        self._changed()
+        return result.added[0]
 
     def theme_current(self) -> dict[str, Any]:
         return self._themes.current()

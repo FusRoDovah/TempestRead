@@ -7,7 +7,7 @@ import { loadLibrary, setSetting, state } from '../state.js';
 import { sourcesPart } from './sources.js';
 
 const SECTIONS = [['appearance', 'palette', 'Appearance'], ['library', 'local_library', 'Library'], ['reader', 'auto_stories', 'Ebook Reader'],
-  ['manga', 'view_carousel', 'Manga Reader'], ['sources', 'travel_explore', 'Online Sources'], ['anilist', 'sync', 'AniList'], ['data', 'backup', 'Data & Backup'], ['about', 'info', 'About']];
+  ['manga', 'view_carousel', 'Manga Reader'], ['sources', 'travel_explore', 'Online Sources'], ['anilist', 'sync', 'AniList'], ['tempest', 'hub', 'Tempest Apps'], ['data', 'backup', 'Data & Backup'], ['about', 'info', 'About']];
 
 const setting = (title, hint, control) => h('div', { class: 'setting' },
   h('div', { class: 'text' }, h('strong', {}, title), hint && h('span', { class: 'small' }, hint)), h('div', { class: 'control' }, control));
@@ -136,6 +136,16 @@ async function anilistPart(view) {
   return parts;
 }
 
+function tempestPart() {
+  return [
+    h('p', { class: 'soft' }, 'TempestRead works on its own. When other Tempest apps are installed, it shares a little with them. It never opens their libraries, and they never open TempestRead’s.'),
+    setting('Share with TempestHome', 'TempestHome shows the books you are reading, with their progress, and followed titles with new chapters. Its “open” button continues the book here.',
+      toggle('home_share')),
+    setting('Send to TempestWatch', 'Followed online titles that AniList does not know are added to TempestWatch with the chapters you read.', toggle('watch_sync')),
+    h('p', { class: 'small soft' }, 'Files can also be opened with TempestRead from Explorer (“Open with”). New files are added to the library first.'),
+  ];
+}
+
 async function dataPart(view) {
   const info = await call('backup_state');
   const when = (iso) => new Date(iso).toLocaleString();
@@ -168,7 +178,7 @@ function about() {
 export async function settings(view) {
   const section = SECTIONS.some(([key]) => key === view.parts[0]) ? view.parts[0] : 'appearance';
   const redraw = async () => {
-    const build = { appearance, library: libraryPart, reader: readerPart, manga: mangaPart, sources: () => sourcesPart(view), anilist: () => anilistPart(view), data: () => dataPart(view), about }[section];
+    const build = { appearance, library: libraryPart, reader: readerPart, manga: mangaPart, sources: () => sourcesPart(view), anilist: () => anilistPart(view), tempest: tempestPart, data: () => dataPart(view), about }[section];
     const content = await build();
     if (!view.current()) return;
     view.show(h('div', { class: 'settings' },

@@ -5,7 +5,9 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import time
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Any
 
 from tempestread import APP_NAME, __version__
@@ -31,8 +33,40 @@ def _message(text: str) -> None:
     ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
 
 
+def _given_files() -> list[str]:
+    """Files TempestRead was started with ("Open with", or a book TempestHome lists)."""
+    return [arg for arg in sys.argv[1:] if not arg.startswith("-") and Path(arg).exists()][:20]
+
+
+def _hand_over(files: list[str]) -> None:
+    """Leaves the files for the copy that runs already, which takes them when it is called."""
+    folder = paths.data_dir() / "opening"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for number, file in enumerate(files):
+            name = folder / f"{time.time_ns():020d}-{number}.txt"
+            name.with_suffix(".part").write_text(str(Path(file).resolve()), encoding="utf-8")
+            name.with_suffix(".part").replace(name)
+    except OSError:
+        pass  # the window still comes to the front
+
+
+def _taken_over() -> list[str]:
+    folder = paths.data_dir() / "opening"
+    files = []
+    for note in sorted(folder.glob("*.txt")) if folder.is_dir() else []:
+        try:
+            files.append(note.read_text(encoding="utf-8").strip())
+            note.unlink()
+        except OSError:
+            continue
+    return [f for f in files if f]
+
+
 def main() -> None:
+    given = _given_files()
     if not single_instance.acquire():
+        _hand_over(given)
         single_instance.bring_to_front()
         return
     _setup_logging()
@@ -87,12 +121,24 @@ def main() -> None:
         log.exception("The library could not be opened")
         _message(f"The library could not be opened. Safety copies are in\n{paths.data_dir() / 'backups'}")
         return
+    _taken_over()  # left over from a start that found no window any more
+    for file in given:
+        api._ask_open(str(Path(file).resolve()))
     server = Server(api, paths.resource("ui"), paths.data_dir() / "covers")
     server.start()
     api._start()
     window = webview.create_window(APP_NAME, server.url, width=1440, height=960, min_size=(900, 620),
                                    background_color="#080F11", text_select=True)
-    single_instance.on_call(lambda: window.restore() or window.show())
+    def called() -> None:
+        """Another start: show the window, and open the files it was given."""
+        window.restore()
+        window.show()
+        files = _taken_over()
+        for file in files:
+            api._ask_open(file)
+        if files:
+            tell("window.openGiven && window.openGiven()")
+    single_instance.on_call(called)
     log.info("Started %s", __version__)
     webview.start(icon=str(paths.resource("ui", "icon.ico")), private_mode=True)
     server.close()

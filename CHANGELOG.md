@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- TempestHome shows what you read: its “Continue reading” widget and its Reading page list the books you are reading,
+  with their progress, and followed titles with new chapters. Its play button continues the book here. Switch it off
+  with “Share with TempestHome” in Settings → Tempest Apps
+- Open files with TempestRead from Explorer (“Open with”) or from TempestHome. New files are added to the library first
+- Settings → Tempest Apps: what is shared with TempestHome and sent to TempestWatch, in one place
+- TempestHome's Theme Manager now knows that TempestRead shows every part of a theme
+
 ## 0.2.0
 
 - Follow online titles: read chapters are marked, new chapters are looked for every few hours, “Following” and the Reading

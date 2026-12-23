@@ -94,7 +94,20 @@ Followed online titles that AniList does not know (or that you keep away from An
 to [TempestWatch](https://github.com/FusRoDovah/TempestWatch) as manga, manhwa, manhua, webtoon or light novel, with the
 furthest chapter you read; without an AniList login every followed title goes there. TempestRead leaves small files in
 the folder `TempestRead` inside TempestWatch's data folder, so neither program needs the other to run. Switch it off with
-“Send to TempestWatch” in Settings → Online Sources (or in TempestWatch). Progress is never taken back there.
+“Send to TempestWatch” in Settings → Tempest Apps (or in TempestWatch). Progress is never taken back there.
+
+## TempestHome
+
+[TempestHome](https://github.com/FusRoDovah/TempestHome) installs and updates TempestRead. Its dashboard widget
+“Continue reading” and its Reading page show the books you are reading, with their progress, and followed titles with new
+chapters; the play button there continues the book in TempestRead. TempestRead keeps a small file for this in the shared
+Tempest folder (`%APPDATA%\Tempest\activity\tempestread.json`) and TempestHome only reads it. Switch it off with “Share
+with TempestHome” in Settings → Tempest Apps; the file is removed then.
+
+## Opening files
+
+Files given to `TempestRead.exe` (Explorer's “Open with”, or TempestHome) open in the reader. A file that is not in the
+library yet is added first; a moved or copied file is recognised by its content.
 
 ## Themes
 

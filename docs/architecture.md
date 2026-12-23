@@ -9,8 +9,8 @@
   wraps `ThemeStore("tempestread")`; the page draws it with the package's web adapter (`tt/web/tempest-theme.js`) and
   maps its `--t-*` variables onto TempestRead's own (`ui/css/app.css`). `ConfigWatcher` repaints when any Tempest app
   changes the shared settings. TempestHome is never needed.
-  `TempestThemes/schema/apps.json` still lists TempestRead without capabilities; it gets updated via TempestHome once
-  TempestRead is finished.
+  `TempestThemes/schema/apps.json` lists every capability for TempestRead (colours, shape, fonts, motif and its
+  animation, translucency), from tempest-themes 0.2.7.
 - **AniList**: modelled on TempestWatch (`sync/login.py`), implicit-grant login through `localhost:48127`, TempestWatch's
   public client ID. TempestRead only pushes progress; it does not pull lists (that is TempestWatch's job).
 
@@ -72,7 +72,7 @@ database is opened.
 | AniList | done: login, auto matching with choice, push on finished chapter/volume, offline queue |
 | 5–7 Extensions, Mangayomi, online discovery, downloads | done for JavaScript manga/novel extensions: repositories, options, browse, read online, save manga chapters as CBZ, downloads page, source filters, following with new-chapter checks. Missing: saving novel chapters |
 | 8 Sync, statistics page, backup/export | statistics page and backup export/restore done; sync not started |
-| 9 Ecosystem | themes done; followed titles unknown to AniList go to TempestWatch; TempestHome widgets and apps.json pending |
+| 9 Ecosystem | done: themes (apps.json), followed titles unknown to AniList go to TempestWatch, TempestHome reads what is being read |
 | 10 Polish, mobile | pending |
 
 ## Online sources (Mangayomi)
@@ -110,3 +110,14 @@ but the extensions run in the WebView instead of QuickJS:
   `<TempestWatch data>\TempestRead\notes\<time>-<random>.json` (written as `.part`, then renamed), only when
   TempestWatch is installed (`library.db` exists). The title is identified by a hash of source and link. TempestWatch
   reads and deletes the notes (`tempestwatch/services/reading.py`) and keeps the link in its `read_links` table.
+
+## TempestHome
+
+- `services/shared.py` writes `%APPDATA%\Tempest\activity\tempestread.json` in TempestHome's activity format: books
+  being read (kind `book`, the volume or chapter to go on with, its progress, the file's path) and followed titles with
+  unread chapters (no path). A thread in `api.py` refreshes it every 30 seconds and only writes when it changed; the
+  setting `home_share` off removes the file. Times are UTC (`…Z`).
+- TempestHome's "Continue reading" widget opens a book with `TempestRead.exe <path>`. `app.py` takes files from the
+  command line; a second start leaves them in `<data>\opening\` and wakes the running copy, which reads them. The page
+  takes them with `take_open` (`window.openGiven`), which finds the item by path or content (`Library.find_file`) or
+  imports the file first.
