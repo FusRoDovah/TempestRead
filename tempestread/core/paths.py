@@ -8,6 +8,8 @@ from pathlib import Path
 
 from tempestread import APP_NAME
 
+ANDROID = hasattr(sys, "getandroidapilevel")  # the phone app (folder android/) runs the same program
+
 
 def data_dir() -> Path:
     override = os.environ.get("TEMPESTREAD_HOME")

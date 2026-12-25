@@ -2,6 +2,7 @@
 // itself, so nothing of the website (scripts, pictures, styles, links) ever reaches the page.
 
 import { h } from '../dom.js';
+import { gestures, touch } from '../phone.js';
 import { state } from '../state.js';
 import { FONTS, paper } from './epub.js';
 
@@ -49,6 +50,7 @@ export function novelReader(shell) {
     const s = set();
     const colors = paper();
     stage.style.background = colors.background;
+    shell.background(colors.background);
     Object.assign(text.style, {
       color: colors.text, fontSize: `${s.reader_size}px`, lineHeight: String(s.reader_line), textAlign: s.reader_align,
       maxWidth: `${s.reader_width}px`, padding: `32px ${s.reader_margin}px 64px`,
@@ -75,6 +77,7 @@ export function novelReader(shell) {
     shell.report({}, 1, true);
   };
   stage.addEventListener('scroll', atEnd, { passive: true });
+  if (touch()) gestures(stage, { tap: () => { if (!getSelection()?.toString()) shell.controls(); } });
 
   return {
     async start() { stage.scrollTo(0, 0); requestAnimationFrame(atEnd); },

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tempestread.core.errors import AppError
+from tempestread.core.paths import ANDROID
 from tempestread.formats.names import natural
 
 PICTURES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
@@ -63,6 +64,8 @@ def unpacker() -> list[str] | None:
 
 def unpack(path: Path) -> Path:
     """Unpack an archive into a new temporary folder and return the folder."""
+    if ANDROID:
+        raise AppError("RAR and 7z archives cannot be read on Android. Convert them to CBZ")
     command = unpacker()
     if command is None:
         raise AppError("RAR and 7z archives need the tar of Windows 10 or newer, or 7-Zip")

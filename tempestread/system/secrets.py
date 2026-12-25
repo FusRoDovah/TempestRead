@@ -1,4 +1,7 @@
-"""Keys and access tokens, encrypted by Windows for the current user. They are never part of a backup."""
+"""Keys and access tokens, encrypted by the system for the current user. They are never part of a backup.
+
+Windows does it with DPAPI; the Android app hands in its own pair of functions (a key in the phone's Keystore).
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
@@ -30,14 +34,27 @@ def _crypt(name: str, data: bytes) -> bytes:
         ctypes.windll.kernel32.LocalFree(result.data)
 
 
+def _seal(data: bytes) -> bytes:
+    return _crypt("CryptProtectData", data)
+
+
+def _open(data: bytes) -> bytes:
+    return _crypt("CryptUnprotectData", data)
+
+
+Cipher = tuple[Callable[[bytes], bytes], Callable[[bytes], bytes]]
+
+
 class Secrets:
-    def __init__(self, file: Path) -> None:
+    def __init__(self, file: Path, cipher: Cipher | None = None) -> None:
+        """cipher: how to encrypt and how to decrypt; both raise OSError when they cannot."""
+        self._seal, self._open = cipher or (_seal, _open)
         self._file = file
         self._lock = threading.Lock()
         self._values: dict[str, str] = {}
         if file.exists():
             try:
-                self._values = json.loads(_crypt("CryptUnprotectData", base64.b64decode(file.read_bytes())))
+                self._values = json.loads(self._open(base64.b64decode(file.read_bytes())))
             except (OSError, ValueError):
                 log.warning("The stored keys cannot be read, probably because they come from another computer")
 
@@ -48,6 +65,6 @@ class Secrets:
         with self._lock:
             values = {**self._values, name: value} if value else {k: v for k, v in self._values.items() if k != name}
             staged = self._file.with_suffix(".tmp")
-            staged.write_bytes(base64.b64encode(_crypt("CryptProtectData", json.dumps(values).encode())))
+            staged.write_bytes(base64.b64encode(self._seal(json.dumps(values).encode())))
             os.replace(staged, self._file)
             self._values = values

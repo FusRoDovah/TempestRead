@@ -42,6 +42,9 @@ DEFAULTS: dict[str, Any] = {
     # Other Tempest apps
     "watch_sync": True,             # followed titles that AniList does not know go to TempestWatch
     "home_share": True,             # TempestHome may show what is being read (services/shared.py)
+    # Discord (services/presence.py)
+    "discord": False,               # show there what is being read
+    "discord_hide_titles": False,
 }
 CHOICES: dict[str, tuple[Any, ...]] = {
     "start_page": ("home", "library", "manga", "books"),

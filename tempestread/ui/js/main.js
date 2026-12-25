@@ -4,7 +4,8 @@ import { call } from './api.js';
 import { attempt, button, h, icon, menu, toast } from './dom.js';
 import { plural } from './format.js';
 import { paintTheme } from './tempest.js';
-import { state, loadLibrary } from './state.js';
+import { screen } from './phone.js';
+import { android, state, loadLibrary } from './state.js';
 import { home } from './pages/home.js';
 import { library } from './pages/library.js';
 import { series } from './pages/series.js';
@@ -15,10 +16,11 @@ import { search } from './pages/search.js';
 import { browse } from './pages/browse.js';
 import { downloads } from './pages/downloads.js';
 import { following, watchFollows } from './pages/follows.js';
+import { anilist, find } from './pages/anilist.js';
 import { settings } from './pages/settings.js';
 import { openReader, openOnline, closeReader, readerOpen } from './reader/reader.js';
 
-const PAGES = { home, library, series, marks, settings, collections, collection, stats, search, browse, downloads, following };
+const PAGES = { home, library, series, marks, settings, collections, collection, stats, search, browse, downloads, following, anilist, find, more };
 const header = document.getElementById('header');
 const main = document.getElementById('main');
 let turn = 0;
@@ -36,14 +38,22 @@ function navigation(active, kind) {
     ['collections', 'collections_bookmark', 'Collections', state.collections.length],
     ['browse', 'travel_explore', 'Browse Online'],
     ['following', 'notifications', 'Following', state.app.follows_unread || undefined],
+    ['anilist', 'checklist', 'AniList'],
     ['downloads', 'download', 'Downloads'],
     ['marks', 'bookmark', 'Bookmarks & Notes'],
     ['stats', 'monitoring', 'Statistics'],
     ['settings', 'settings', 'Settings'],
   ];
-  const current = kind ? `library?kind=${kind === 'comic' ? 'manga' : kind}` : active === 'collection' ? 'collections' : active;
+  const current = kind ? `library?kind=${kind === 'comic' ? 'manga' : kind}` : active === 'collection' ? 'collections' : active === 'find' ? 'anilist' : active;
   document.getElementById('nav').replaceChildren(...entries.map(([page, symbol, name, amount]) =>
     h('a', { href: `#/${page}`, 'aria-current': page === current ? 'page' : null }, icon(symbol), h('span', {}, name),
+      amount !== undefined && h('span', { class: 'mono' }, String(amount)))));
+  // Phones: five tabs, the rest on the page "More"
+  const tabs = [['home', 'home', 'Home'], ['library', 'local_library', 'Library'], ['browse', 'travel_explore', 'Browse'],
+    ['following', 'notifications', 'Following', state.app.follows_unread || undefined], ['more', 'menu', 'More']];
+  const tab = tabs.some(([page]) => page === active) ? active : active === 'series' ? 'library' : 'more';
+  document.getElementById('tabs').replaceChildren(...tabs.map(([page, symbol, name, amount]) =>
+    h('a', { href: `#/${page}`, 'aria-current': page === tab ? 'page' : null }, icon(symbol), h('span', {}, name),
       amount !== undefined && h('span', { class: 'mono' }, String(amount)))));
   const user = state.app.anilist;
   document.getElementById('state').replaceChildren(
@@ -53,13 +63,24 @@ function navigation(active, kind) {
     h('span', { class: 'mono faint' }, `${plural(state.app.stats.items, 'file')} · ${plural(state.library.length, 'entry', 'entries')}`));
 }
 
+/** Phones: everything that has no tab. */
+async function more(view) {
+  const entries = [['anilist', 'checklist', 'AniList'], ['library?kind=lightnovel', 'auto_stories', 'Light Novels'], ['library?kind=manga', 'view_carousel', 'Manga & Comics'],
+    ['library?kind=book', 'menu_book', 'Books'], ['collections', 'collections_bookmark', 'Collections'], ['downloads', 'download', 'Downloads'],
+    ['marks', 'bookmark', 'Bookmarks & Notes'], ['stats', 'monitoring', 'Statistics'], ['settings/sources', 'extension', 'Online Sources'],
+    ['settings', 'settings', 'Settings']];
+  view.show(h('section', {}, h('h1', {}, 'More'),
+    h('div', { class: 'more' }, entries.map(([page, symbol, name]) => h('a', { class: 'card link', href: `#/${page}` }, icon(symbol, 'accent big'), h('span', {}, name)))),
+    h('p', { class: 'mono faint' }, `TempestRead ${state.app.version} · AniList: ${state.app.anilist ?? 'not connected'}`)));
+}
+
 function address() {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
   return [path.split('/').filter(Boolean).map(decodeURIComponent), new URLSearchParams(query)];
 }
 
 function searchBox(query) {
-  const input = h('input', { type: 'search', class: 'field', placeholder: 'Search books, manga, collections, notes and highlights…',
+  const input = h('input', { type: 'search', class: 'field', placeholder: android() ? 'Search the library…' : 'Search books, manga, collections, notes and highlights…',
                              'aria-label': 'Search', value: query.get('q') ?? '' });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') location.hash = `#/search?q=${encodeURIComponent(input.value.trim())}`;
@@ -70,7 +91,7 @@ function searchBox(query) {
 function importButton() {
   const run = (what) => attempt(async () => watchImport(await call('choose_import', { what })));
   const trigger = button('Import', (event) => menu(event.currentTarget, [
-    ['upload_file', 'Files (EPUB, PDF, TXT, CBZ, CBR, CB7)…', () => run('files')],
+    ['upload_file', android() ? 'Files (EPUB, PDF, TXT, CBZ)…' : 'Files (EPUB, PDF, TXT, CBZ, CBR, CB7)…', () => run('files')],
     ['create_new_folder', 'A folder…', () => run('folder')],
   ]), { style: 'primary', symbol: 'upload_file' });
   return trigger;
@@ -110,6 +131,7 @@ export async function show() {
   }
   if (readerOpen()) await closeReader();
   document.body.classList.remove('reading');
+  screen(state.app, false);
   const name = PAGES[parts[0]] ? parts[0] : state.app.settings.start_page === 'home' ? 'home' : 'library';
   const mine = ++turn;
   document.querySelector('.menu')?.remove();
@@ -174,6 +196,7 @@ async function start() {
   document.getElementById('version').textContent = `EPUB · PDF · MANGA v${state.app.version}`;
   await Promise.all([paintTheme(state.app.settings.theme_art), loadLibrary()]);
   addEventListener('hashchange', show);
+  addEventListener('tempest-theme', () => { if (!readerOpen()) screen(state.app, false); });
   show();
   watchImport(await call('import_state'));
   watchFollows();

@@ -302,12 +302,15 @@ def _number(value: float | None) -> str:
 
 def _comic_info(job: dict[str, Any], number: float | None, volume: float | None) -> str:
     info = job["series_info"]
+    genres = [g for g in info.get("genre") or [] if isinstance(g, str)] if isinstance(info.get("genre"), list) else []
+    if "webtoon" in job["source_name"].casefold() and "webtoon" not in (g.casefold() for g in genres):
+        genres.append("Webtoon")  # the reader shows it as one strip
     fields = [("Series", job["series"]), ("Title", job["chapter"]),
               ("Number", "" if number is None else (str(int(number)) if number == int(number) else str(number))),
               ("Volume", "" if volume is None else str(int(volume)) if volume == int(volume) else str(volume)),
               ("Writer", info.get("author") or ""), ("Penciller", info.get("artist") or ""),
               ("Summary", info.get("description") or ""),
-              ("Genre", ", ".join(g for g in info.get("genre") or [] if isinstance(g, str)) if isinstance(info.get("genre"), list) else ""),
+              ("Genre", ", ".join(genres)),
               ("Web", info.get("link") or ""), ("Notes", f"Saved by TempestRead from {job['source_name']}"),
               ("PageCount", str(len(job["pages"])))]
     body = "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in fields if v)

@@ -4,7 +4,7 @@
 
 - **Stack**: Python 3.12+ and pywebview (WebView2), like TempestWatch, TempestHome, TempestDL and TempestEdit. A local
   HTTP server with a random key in the address serves the interface and answers its calls (`server.py`, `api.py`).
-  Windows desktop first. A mobile version is a later, separate step; the interface is plain HTML/JS so it can be reused.
+  The Android app runs the same program and interface, see [Android](#android).
 - **Themes**: always the shared Tempest theme (`tempest-themes`, pinned tag in `requirements.txt`). `services/themes.py`
   wraps `ThemeStore("tempestread")`; the page draws it with the package's web adapter (`tt/web/tempest-theme.js`) and
   maps its `--t-*` variables onto TempestRead's own (`ui/css/app.css`). `ConfigWatcher` repaints when any Tempest app
@@ -73,7 +73,7 @@ database is opened.
 | 5–7 Extensions, Mangayomi, online discovery, downloads | done for JavaScript manga/novel extensions: repositories, options, browse, read online, save manga chapters as CBZ, downloads page, source filters, following with new-chapter checks. Missing: saving novel chapters |
 | 8 Sync, statistics page, backup/export | statistics page and backup export/restore done; sync not started |
 | 9 Ecosystem | done: themes (apps.json), followed titles unknown to AniList go to TempestWatch, TempestHome reads what is being read |
-| 10 Polish, mobile | pending |
+| 10 Polish, mobile | Android app done (own library, no sync with the PC) |
 
 ## Online sources (Mangayomi)
 
@@ -110,6 +110,44 @@ but the extensions run in the WebView instead of QuickJS:
   `<TempestWatch data>\TempestRead\notes\<time>-<random>.json` (written as `.part`, then renamed), only when
   TempestWatch is installed (`library.db` exists). The title is identified by a hash of source and link. TempestWatch
   reads and deletes the notes (`tempestwatch/services/reading.py`) and keeps the link in its `read_links` table.
+
+## The AniList list
+
+- `anilist/entries.py`: `anilist_entries`, a copy of the user's list (AniList is the original). `AniList.refresh()` loads it in
+  chunks of 500 (`MediaListCollection`, own lists merged by media id) at the start, hourly, and when the page finds it
+  older than 10 minutes. Entries changed during a refresh are kept, since its answer may be older. Every progress sent and
+  every edit updates its entry. Disconnecting or connecting an account empties the copy.
+- Scores are in the user's own format (`mediaListOptions.scoreFormat`), read and written with `score`, never `scoreRaw`.
+- `edit()` sends what the user sets, also lower progress, and drops progress of that title still waiting in the queues.
+- `behind`: what AniList counts as read and TempestRead does not. `series_catch_up` finishes those files without a date (they
+  do not count in the statistics), `follow_catch_up` marks chapters by their number; neither sends anything to AniList.
+- UI: `pages/anilist.js` (list, `#/find?media=`), `entry.js` (edit dialog, catching up, the line on title pages). `find` passes
+  the AniList id through the title page to `follow_title(media_id=…)`, so nothing has to be matched by name.
+
+## Android
+
+- `android/`: a small Java app (Gradle, Chaquopy). `copyProgram` copies `tempestread/` into the build, so there is one source
+  for both. `tempest_android.py` is what `app.py` is on the PC: it starts `Api` and `Server` inside the app and a WebView
+  shows the page. The port is fixed (48131, a free one if it is taken), because `localStorage` belongs to the address.
+- `Api(device=…, books=…)`: the device gives the cipher (AES-GCM with a key in the Android Keystore), the file chooser,
+  the look of the system bars and a restart. Python calls Java through `Host`; Java calls `tempest_android`. The page
+  itself has no bridge to Java (`addJavascriptInterface` would be open to extension frames, too).
+- Files: chosen files are copied to the app's `Books` folder. `Library(owned=…)` deletes only copies in there.
+- `KeepAlive`: a foreground service while chapters are saved or the AniList login waits, since Android takes the network
+  from apps in the background.
+- `formats/pdf_android.py`: PDF pages through Android's PdfRenderer (PDFium has no build for it here).
+- The WebView has one renderer process, so an extension frame keeps its sandbox and its own origin, but not its own
+  process: one that computes without a break blocks the page until it is stopped.
+- Layout: `ui/css/phone.css` (narrower than 760 px or lower than 500 px, which the PC window never is) and
+  `ui/js/phone.js` (gestures, the back key).
+
+## Discord
+
+- `system/discord.py`: Rich Presence through Discord's local pipe (`\\.\pipe\discord-ipc-0` to `-9`), like TempestPlayer's `DiscordIpc`.
+  One thread owns the pipe, sends at most every 4 seconds, and tries again every 15 seconds while Discord is closed.
+- `services/presence.py`: what is shown. The application ID is TempestPlayer's; the activity's `name` says TempestRead.
+- The reader calls `reading_file` or `reading_online`, and `reading_stopped` when it closes or after 10 idle minutes.
+  Going on with the same title within 10 minutes keeps the time.
 
 ## TempestHome
 

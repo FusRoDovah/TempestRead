@@ -3,11 +3,11 @@
 import { call } from '../api.js';
 import { attempt, button, h, icon, select, toast } from '../dom.js';
 import { paintTheme } from '../tempest.js';
-import { loadLibrary, setSetting, state } from '../state.js';
+import { android, loadLibrary, setSetting, state } from '../state.js';
 import { sourcesPart } from './sources.js';
 
 const SECTIONS = [['appearance', 'palette', 'Appearance'], ['library', 'local_library', 'Library'], ['reader', 'auto_stories', 'Ebook Reader'],
-  ['manga', 'view_carousel', 'Manga Reader'], ['sources', 'travel_explore', 'Online Sources'], ['anilist', 'sync', 'AniList'], ['tempest', 'hub', 'Tempest Apps'], ['data', 'backup', 'Data & Backup'], ['about', 'info', 'About']];
+  ['manga', 'view_carousel', 'Manga Reader'], ['sources', 'travel_explore', 'Online Sources'], ['anilist', 'sync', 'AniList'], ['tempest', 'hub', 'Tempest Apps'], ['discord', 'forum', 'Discord'], ['data', 'backup', 'Data & Backup'], ['about', 'info', 'About']];
 
 const setting = (title, hint, control) => h('div', { class: 'setting' },
   h('div', { class: 'text' }, h('strong', {}, title), hint && h('span', { class: 'small' }, hint)), h('div', { class: 'control' }, control));
@@ -46,7 +46,7 @@ async function appearance() {
   };
   appearanceDraw(overview);
   return [
-    h('p', { class: 'soft' }, 'TempestRead uses the shared Tempest themes. “Follow Tempest” uses the theme chosen for all Tempest apps (for example in TempestHome); picking a theme here gives TempestRead its own. TempestHome is not needed for this.'),
+    h('p', { class: 'soft' }, android() ? 'Pick one of the Tempest themes.' : 'TempestRead uses the shared Tempest themes. “Follow Tempest” uses the theme chosen for all Tempest apps (for example in TempestHome); picking a theme here gives TempestRead its own. TempestHome is not needed for this.'),
     box,
     setting('Background art', 'Animated art of the theme behind the pages', toggle('theme_art', (on) => paintTheme(on))),
   ];
@@ -57,7 +57,8 @@ function libraryPart() {
     setting('Group series', 'Volumes and chapters of one work are shown as one entry. Single series can still be split on their page.',
       toggle('group_series', () => loadLibrary())),
     setting('Start page', null, choice('start_page', [['home', 'Reading Overview'], ['library', 'Library']])),
-    h('p', { class: 'small soft' }, 'Supported: EPUB, PDF, TXT, comic archives (CBZ, ZIP, CBR, CB7; plain RAR and 7z when chosen one by one) and folders of pictures (JPEG, PNG, WEBP, GIF, AVIF). Files stay where they are; removing an entry never deletes a file.'),
+    h('p', { class: 'small soft' }, android() ? 'Supported: EPUB, PDF, TXT, comic archives (CBZ, ZIP) and folders of pictures (JPEG, PNG, WEBP, GIF, AVIF). TempestRead makes its own copies; removing an entry deletes its copy, never your file. Uninstalling the app deletes them all.'
+      : 'Supported: EPUB, PDF, TXT, comic archives (CBZ, ZIP, CBR, CB7; plain RAR and 7z when chosen one by one) and folders of pictures (JPEG, PNG, WEBP, GIF, AVIF). Files stay where they are; removing an entry never deletes a file.'),
   ];
 }
 
@@ -94,6 +95,7 @@ async function anilistPart(view) {
   const parts = [];
   if (info.user) {
     parts.push(h('div', { class: 'notice' }, icon('check_circle', 'good'), h('span', { class: 'grow' }, 'Connected as ', h('strong', {}, info.user)),
+      button('Show my list', () => { location.hash = '#/anilist'; }, { style: 'small', symbol: 'checklist' }),
       button('Disconnect', async () => { await attempt(() => call('disconnect')); await loadLibrary(); view.redraw(); }, { style: 'small' })));
     parts.push(setting('Send progress automatically', 'Finishing a manga chapter or a light novel volume updates AniList. Progress there is never lowered.', toggle('anilist_push')),
       setting('Match new series', 'Find the AniList entry of new light novel and manga series. Unclear matches wait for your choice.', toggle('anilist_match')));
@@ -106,7 +108,7 @@ async function anilistPart(view) {
   } else {
     const clientInput = h('input', { class: 'field', value: info.client_id, placeholder: 'Optional', style: 'width: 140px' });
     const tokenInput = h('input', { class: 'field grow', placeholder: 'Paste the address or token here' });
-    parts.push(h('p', { class: 'soft' }, 'Connect your AniList account to update your manga and light novel progress there while you read. Only status, chapter and volume progress and dates are sent.'),
+    parts.push(h('p', { class: 'soft' }, 'Connect your AniList account to update your manga and light novel progress there while you read. Only status, chapter and volume progress, dates and the scores you give are sent. Your list is loaded to show it on the AniList page.'),
       h('div', { class: 'row' }, button(info.login.waiting ? 'Open AniList again' : 'Connect AniList', async () => {
         await attempt(() => call('start_login', { client_id: clientInput.value }));
         view.redraw();
@@ -146,6 +148,23 @@ function tempestPart() {
   ];
 }
 
+async function discordPart(view) {
+  const on = state.app.settings.discord;
+  const status = h('span', { class: 'mono soft' });
+  const look = async () => {
+    const { connected } = await call('discord').catch(() => ({}));
+    status.textContent = connected ? 'Connected' : 'Waiting for Discord…';
+    status.className = `mono ${connected ? 'good' : 'soft'}`;
+    setTimeout(() => { if (status.isConnected) look(); }, 2000);
+  };
+  if (on) look();
+  return [
+    setting('Show what I read on Discord', 'Your status shows the title, the volume or chapter, and for how long you have been reading.', [on && status, toggle('discord', () => view.redraw())]),
+    on && setting('Hide titles', 'Only shows “Reading manga” or “Reading a light novel”.', toggle('discord_hide_titles')),
+    h('p', { class: 'small soft' }, 'Uses the Discord app on this computer; no login needed. The cover is shown for titles linked to AniList. File names, your own covers and the online source are never sent, and titles marked as adult are never named. After 10 minutes without turning a page the status goes away until you read on.'),
+  ];
+}
+
 async function dataPart(view) {
   const info = await call('backup_state');
   const when = (iso) => new Date(iso).toLocaleString();
@@ -162,29 +181,35 @@ async function dataPart(view) {
     setting('Restore a backup', 'Replaces the current library with the one in the backup when TempestRead starts the next time. The current library is kept as a safety copy first.',
       button('Restore…', async () => {
         const staged = await attempt(() => call('restore_backup'));
-        if (staged) { toast('Backup checked. Restart TempestRead to restore it.', { time: 9000 }); view.redraw(); }
+        if (staged) {
+          toast('Backup checked. Restart TempestRead to restore it.', { time: 20000, ...(android() ? { action: 'Restart', run: () => call('restart') } : {}) });
+          view.redraw();
+        }
       }, { symbol: 'settings_backup_restore' })),
-    setting('Safety copies', `TempestRead copies the library once a day and before updates (${info.copies} kept, the newest 12).`, button('Open folder', () => attempt(() => call('open_backups')), { symbol: 'folder_open' })),
+    setting('Safety copies', `TempestRead copies the library once a day and before updates (${info.copies} kept, the newest 12).`, !android() && button('Open folder', () => attempt(() => call('open_backups')), { symbol: 'folder_open' })),
   ];
 }
 
 function about() {
   return [
     setting('Version', null, h('span', { class: 'mono' }, state.app.version)),
-    h('p', { class: 'small soft' }, 'Your library, progress and notes are kept on this computer (%LOCALAPPDATA%\\TempestRead), with daily safety copies. TempestRead works without internet; only AniList needs it.'),
+    h('p', { class: 'small soft' }, `Your library, progress and notes are kept ${android() ? 'on this phone' : 'on this computer (%LOCALAPPDATA%\\TempestRead)'}, with daily safety copies. TempestRead works without internet; only AniList and online sources need it.`),
   ];
 }
 
 export async function settings(view) {
-  const section = SECTIONS.some(([key]) => key === view.parts[0]) ? view.parts[0] : 'appearance';
+  const shown = SECTIONS.filter(([key]) => !['tempest', 'discord'].includes(key) || !android()); // a phone has no other Tempest apps, and Discord there takes no status from apps
+  const section = shown.some(([key]) => key === view.parts[0]) ? view.parts[0] : 'appearance';
   const redraw = async () => {
-    const build = { appearance, library: libraryPart, reader: readerPart, manga: mangaPart, sources: () => sourcesPart(view), anilist: () => anilistPart(view), tempest: tempestPart, data: () => dataPart(view), about }[section];
+    const build = { appearance, library: libraryPart, reader: readerPart, manga: mangaPart, sources: () => sourcesPart(view), anilist: () => anilistPart(view), tempest: tempestPart, discord: () => discordPart(view), data: () => dataPart(view), about }[section];
     const content = await build();
     if (!view.current()) return;
     view.show(h('div', { class: 'settings' },
-      h('nav', { class: 'card', style: 'padding: 8px' }, SECTIONS.map(([key, symbol, name]) =>
+      h('nav', { class: 'card', style: 'padding: 8px' }, shown.map(([key, symbol, name]) =>
         h('a', { href: `#/settings/${key}`, 'aria-current': key === section ? 'page' : null }, icon(symbol), h('span', {}, name)))),
       h('div', { class: 'card stack loose' }, h('h1', {}, SECTIONS.find(([key]) => key === section)[2]), content)));
+    const chosen = document.querySelector('.settings nav [aria-current]'); // on a phone the parts are a row that scrolls sideways
+    if (chosen) chosen.parentElement.scrollLeft = chosen.offsetLeft - (chosen.parentElement.clientWidth - chosen.offsetWidth) / 2;
   };
   view.redraw = redraw;
   await redraw();

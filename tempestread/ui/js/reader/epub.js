@@ -6,6 +6,7 @@
 import { call } from '../api.js';
 import { ask, attempt, button, chip, copy, h, iconButton, select, toast } from '../dom.js';
 import { MARK_COLORS, percent } from '../format.js';
+import { gestures, touch } from '../phone.js';
 import { setSetting, state } from '../state.js';
 import { currentTheme } from '../tempest.js';
 import { marksList } from './side.js';
@@ -182,6 +183,7 @@ function pagedEngine(env) {
   let page = 0;
   let pages = 1;
   let doc = null;
+  let loaded = false; // until then the number of pages means nothing
   let width = 1;
   let turn = 0;
   let wheelAt = 0;
@@ -201,17 +203,25 @@ function pagedEngine(env) {
     const mine = ++turn;
     chapter = index;
     doc = null;
+    loaded = false;
     restyle();
     await new Promise((done) => { frame.onload = done; frame.src = env.url(index); });
     if (mine !== turn || !frame.contentDocument?.documentElement) return;
     doc = frame.contentDocument;
     restyle();
     env.attach(doc, index);
+    if (touch()) {
+      gestures(doc, {
+        swipes: () => !doc.getSelection()?.toString(),
+        swipe: (way) => ((way > 0) === !env.rtl ? next() : previous()),
+      });
+    }
     doc.addEventListener('click', (event) => {
       if (event.defaultPrevented || doc.getSelection()?.toString()) return;
       const x = event.clientX / width;
       if (x < 0.25) (env.rtl ? next : previous)();
       else if (x > 0.75) (env.rtl ? previous : next)();
+      else if (touch()) env.controls();
     });
     doc.addEventListener('wheel', (event) => {
       if (event.ctrlKey) return;
@@ -223,6 +233,7 @@ function pagedEngine(env) {
     }, { passive: false });
     await ready(doc);
     if (mine !== turn) return;
+    loaded = true;
     measure();
     if (target.page === 'last') showPage(pages - 1);
     else {
@@ -248,10 +259,10 @@ function pagedEngine(env) {
     go, next, previous,
     position: () => ({ chapter, fraction: fraction() }),
     where: () => `page ${page + 1} of ${pages}`,
-    atEnd: () => chapter === env.chapters.length - 1 && page >= pages - 1,
+    atEnd: () => loaded && chapter === env.chapters.length - 1 && page >= pages - 1,
     selection: () => doc?.getSelection()?.toString() ?? '',
     docs: () => (doc ? [[chapter, doc]] : []),
-    async refresh() { const keep = fraction(); restyle(); await nextFrame(); measure(); showPage(Math.round(keep * (pages - 1))); env.changed(); },
+    async refresh() { if (!loaded) return; const keep = fraction(); restyle(); await nextFrame(); measure(); showPage(Math.round(keep * (pages - 1))); env.changed(); },
     destroy() { turn++; },
   };
 }
@@ -263,6 +274,7 @@ function scrollEngine(env) {
   let turn = 0;
   let filling = false;
   let reportQueued = false;
+  const loaded = () => [...slots.values()].some((slot) => slot.doc && heightOf(slot) > 0);
 
   const ordered = () => [...slots.keys()].sort((a, b) => a - b);
   const heightOf = (slot) => slot.frame.offsetHeight;
@@ -290,6 +302,9 @@ function scrollEngine(env) {
     slot.doc = frame.contentDocument;
     dress(slot.doc, bookStyle(false, 0));
     env.attach(slot.doc, index);
+    if (touch()) {
+      slot.doc.addEventListener('click', (event) => { if (!event.defaultPrevented && !slot.doc.getSelection()?.toString()) env.controls(); });
+    }
     await ready(slot.doc);
     if (mine !== turn) return null;
     fit(slot);
@@ -370,7 +385,7 @@ function scrollEngine(env) {
     requestAnimationFrame(() => { reportQueued = false; env.changed(); fill(); });
   });
 
-  const atEnd = () => ordered().at(-1) === env.chapters.length - 1 && column.scrollTop + column.clientHeight >= column.scrollHeight - 8;
+  const atEnd = () => loaded() && slots.get(ordered().at(-1)).doc && ordered().at(-1) === env.chapters.length - 1 && column.scrollTop + column.clientHeight >= column.scrollHeight - 8;
   const step = (direction) => {
     column.scrollBy({ top: direction * column.clientHeight * 0.9, behavior: 'smooth' });
     if (direction > 0 && atEnd()) env.changed();
@@ -394,6 +409,7 @@ function scrollEngine(env) {
     },
     docs: () => [...slots].filter(([, slot]) => slot.doc).map(([index, slot]) => [index, slot.doc]),
     async refresh() {
+      if (!loaded()) return;
       const keep = position();
       for (const slot of slots.values()) if (slot.doc) dress(slot.doc, bookStyle(false, 0));
       await nextFrame();
@@ -421,7 +437,7 @@ export function epubReader(shell) {
   const marksRefresh = {};
   const left = h('div', { class: 'r-panel', hidden: true });
   const right = h('div', { class: 'r-panel right', hidden: true });
-  const where = h('span', { class: 'mono soft' });
+  const where = h('span', { class: 'mono soft where-now' });
   const progressBar = h('div', { class: 'bar' }, h('span'));
   let engine = null;
   let layout = null;
@@ -503,7 +519,10 @@ export function epubReader(shell) {
     const left = Math.max(8, Math.min(innerWidth - width - 8, frame.left + rect.left + rect.width / 2 - width / 2));
     const above = frame.top + rect.top - bar.offsetHeight - 8;
     bar.style.left = `${left}px`;
-    bar.style.top = `${above > 60 ? above : frame.top + rect.bottom + 8}px`;
+    // On phones the system shows its own bar above the selected text, so this one goes below it.
+    const last = [...range.getClientRects()].at(-1) ?? rect;
+    const below = Math.min(innerHeight - bar.offsetHeight - 8, frame.top + last.bottom + 28);
+    bar.style.top = `${touch() ? below : above > 60 ? above : frame.top + rect.bottom + 8}px`;
   }
 
   const dot = (color, pressed, run) => h('button', { type: 'button', class: 'hl-dot', title: color[0].toUpperCase() + color.slice(1),
@@ -564,6 +583,16 @@ export function epubReader(shell) {
   function attach(doc, index) {
     paint(doc, index);
     doc.addEventListener('mousedown', hideBar);
+    if (touch()) { // a long press selects without any mouse event
+      let settled = 0;
+      doc.addEventListener('selectionchange', () => {
+        clearTimeout(settled);
+        settled = setTimeout(() => {
+          const now = selected();
+          if (now && now.doc === doc) selectionBar(doc, index, now.range);
+        }, 350);
+      });
+    }
     doc.addEventListener('mouseup', () => setTimeout(() => {
       const now = selected();
       if (now && now.doc === doc) selectionBar(doc, index, now.range);
@@ -591,7 +620,7 @@ export function epubReader(shell) {
     doc.addEventListener('wheel', shell.touch, { passive: true });
   }
 
-  const env = { chapters, rtl: data.rtl, url: (index) => `book/${itemId}/${encodePath(chapters[index].href)}`, attach, changed, touch: shell.touch };
+  const env = { chapters, rtl: data.rtl, url: (index) => `book/${itemId}/${encodePath(chapters[index].href)}`, attach, changed, touch: shell.touch, controls: shell.controls };
 
   /** Build the engine for the chosen layout, at a position. */
   async function build(position) {
@@ -599,6 +628,7 @@ export function epubReader(shell) {
     layout = s().reader_layout;
     engine = layout === 'paged' ? pagedEngine(env) : scrollEngine(env);
     stage.style.background = paper().background;
+    shell.background(paper().background);
     stage.replaceChildren(engine.element);
     await engine.go(Math.min(position?.chapter ?? 0, chapters.length - 1), { ...position, fraction: position?.fraction ?? 0 });
   }
@@ -632,6 +662,7 @@ export function epubReader(shell) {
 
   async function restyle() {
     stage.style.background = paper().background;
+    shell.background(paper().background);
     if (s().reader_layout !== layout) await build(current());
     else await engine.refresh();
   }
@@ -735,9 +766,11 @@ export function epubReader(shell) {
       button('Aa', () => showRight('look'), { style: 'ghost small', title: 'Reading preferences' })),
     h('div', { class: 'r-body' }, left, stage, right), bar,
     h('div', { class: 'r-bottom' },
-      button('Prev Chapter', () => go(current().chapter - 1), { style: 'ghost small', symbol: 'chevron_left' }),
+      shell.skip(data.previous, 'skip_previous', 'Previous'),
+      button('Prev Chapter', () => go(current().chapter - 1), { style: 'ghost small phone-hide', symbol: 'chevron_left' }),
       h('div', { class: 'row grow', style: 'justify-content: center; gap: 16px' }, where, progressBar),
-      button('Next Chapter', () => go(current().chapter + 1), { style: 'ghost small', symbol: 'chevron_right' })));
+      button('Next Chapter', () => go(current().chapter + 1), { style: 'ghost small phone-hide', symbol: 'chevron_right' }),
+      shell.skip(data.next, 'skip_next', 'Next')));
   const themeChanged = () => restyle();
   window.addEventListener('tempest-theme', themeChanged);
 

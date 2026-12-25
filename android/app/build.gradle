@@ -1,0 +1,71 @@
+// The Android app: the same Python program and pages as on the PC (../tempestread), run by Chaquopy and shown in a WebView.
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+def program = rootProject.file("..")
+def number = (new File(program, "tempestread/__init__.py").text =~ /__version__ = "(\d+)\.(\d+)\.(\d+)"/)
+assert number.find()
+def (major, minor, patch) = [number.group(1) as int, number.group(2) as int, number.group(3) as int]
+// The same pinned themes as the PC version; the archive of the tag, so that no git is needed.
+def themes = (new File(program, "requirements.txt").text =~ /tempest-themes @ git\+(\S+?)@(\S+)/)
+assert themes.find()
+
+// The key is never part of the repository: a properties file named by TEMPESTREAD_SIGNING, or ~/.tempest/android-signing.
+def signing = new File(System.getenv("TEMPESTREAD_SIGNING") ?: "${System.getProperty('user.home')}/.tempest/android-signing/signing.properties")
+
+android {
+    namespace = "com.fusrodovah.tempestread"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "com.fusrodovah.tempestread"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = "$major.$minor.$patch"
+        ndk { abiFilters "arm64-v8a", "x86_64" }
+    }
+    signingConfigs {
+        release {
+            if (signing.exists()) {
+                def key = new Properties()
+                signing.withInputStream { key.load(it) }
+                storeFile = new File(signing.parentFile, key.storeFile)
+                storePassword = key.storePassword
+                keyAlias = key.keyAlias
+                keyPassword = key.storePassword
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release { if (signing.exists()) signingConfig = signingConfigs.release }
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+def copied = layout.buildDirectory.dir("program")
+def copyProgram = tasks.register("copyProgram", Sync) {
+    from(program) { include "tempestread/**"; exclude "**/__pycache__/**", "tempestread/app.py" }
+    into copied
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.14"
+        pip { install "${themes.group(1)}/archive/refs/tags/${themes.group(2)}.zip" }
+        // Both are read as files (pages, fonts, themes), so they have to exist as files.
+        extractPackages "tempestread", "tempest_themes"
+    }
+    sourceSets { main { srcDir copied.get().asFile } }
+}
+
+tasks.configureEach { if (name.contains("Python") || name == "preBuild") dependsOn copyProgram }
+copyProgram.configure { dependsOn = [] }
+
+dependencies { implementation "androidx.core:core:1.16.0" }

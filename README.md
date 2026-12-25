@@ -1,11 +1,13 @@
 # TempestRead
 
-Windows app to read and organize EPUB and PDF books, light novels, manga and comics. Your library lives on your own computer and
+Windows and Android app to read and organize EPUB and PDF books, light novels, manga and comics. Your library lives on your own computer and
 works without internet. Part of the Tempest apps; it wears the shared Tempest themes.
 
 ## Start
 
 From source, with Python 3.12 or newer: start `TempestRead.bat`. The first start installs what it needs.
+
+On Android: see [Android](#android).
 
 ## What works
 
@@ -44,6 +46,24 @@ From source, with Python 3.12 or newer: start `TempestRead.bat`. The first start
 - [AniList](#anilist) is updated when you finish a chapter or a volume.
 - Shared [Tempest themes](#themes).
 
+## Android
+
+The app is the same program with a layout for phones (Android 8 or newer, 64 bit). It has its own library on the phone;
+nothing is synced with the PC yet. Progress meets on AniList when both are connected to it.
+
+- Install: download the APK from the [releases](https://github.com/FusRoDovah/TempestRead/releases) on the phone and open it. Android asks once whether that app may install others.
+- Turn pages with a tap on the sides or a swipe, tap the middle for the controls, pinch or double tap to zoom. Read
+  online, a title with very tall pictures or from a webtoon source opens as a strip; Options changes it per title.
+- Android gives apps no direct access to files, so imported files are copied into the app. Removing an entry deletes the
+  copy, never your file. Removing the app deletes the library, too: make a backup first (it holds the library and your
+  notes, not the books).
+- Saved chapters go to the app's own folder. Downloads go on while the app is in the background.
+- Not on Android: CBR and CB7, search, text and contents of PDF files, TempestWatch and TempestHome.
+
+Build it: JDK 17, the Android SDK (platform 36) and Python 3.14, then `gradlew assembleDebug` in `android/`.
+`assembleRelease` signs with the key named in `~/.tempest/android-signing/signing.properties` (`storeFile`,
+`storePassword`, `keyAlias`) or in the file `TEMPESTREAD_SIGNING` points to. Updates need the same key.
+
 ## AniList
 
 1. Open Settings → AniList, choose “Connect AniList”, log in at AniList in your browser and allow the access.
@@ -53,7 +73,14 @@ From source, with Python 3.12 or newer: start `TempestRead.bat`. The first start
 3. When you finish a manga chapter, its number becomes your chapter progress on AniList. When you finish a light novel
    volume, its number becomes your volume progress. A manga volume without chapter numbers counts as a volume.
 
-- Progress on AniList is never lowered, and an entry that is Completed there stays as it is.
+The page “AniList” shows your whole manga and light novel list, by status and kind, with search and sorting. It is a copy
+on your device: it shows without internet and is loaded again when TempestRead starts, about every hour, when you open
+the page, or with “Refresh”. Click a title to continue it, to find it in your online sources, or to change its status, score,
+chapters and volumes (this needs internet; what you set by hand is sent as it is, also lower progress). If AniList is
+further than TempestRead, “Mark as read” marks the chapters or files up to there. That way AniList also carries your
+progress between the PC and the phone.
+
+- Reading never lowers progress on AniList, and an entry that is Completed there stays as it is.
 - The status becomes Reading, and Completed when the last chapter or volume of a finished work is done. The start date
   is set when it was empty.
 - Without internet the updates wait and are sent later. “Send progress now” on a series sends its furthest finished
@@ -104,6 +131,13 @@ chapters; the play button there continues the book in TempestRead. TempestRead k
 Tempest folder (`%APPDATA%\Tempest\activity\tempestread.json`) and TempestHome only reads it. Switch it off with “Share
 with TempestHome” in Settings → Tempest Apps; the file is removed then.
 
+## Discord
+
+Settings → Discord → “Show what I read on Discord” shows the title, the volume or chapter and how long you have been
+reading in your Discord status, as “Playing TempestRead” (Discord has no “Reading”). It uses the Discord app on the same
+PC and needs no login. Titles linked to AniList show AniList's cover. File names, your own covers and the online source
+are never sent, adult titles are never named, and “Hide titles” names none at all.
+
 ## Opening files
 
 Files given to `TempestRead.exe` (Explorer's “Open with”, or TempestHome) open in the reader. A file that is not in the
@@ -123,7 +157,7 @@ The AniList access is stored encrypted for your Windows user (`keys.dat`).
 
 ## Not there yet
 
-Highlights in PDFs, MOBI/AZW3, saving novel chapters, sync between devices, a mobile version. See [docs/architecture.md](docs/architecture.md).
+Highlights in PDFs, MOBI/AZW3, saving novel chapters, sync between devices. See [docs/architecture.md](docs/architecture.md).
 
 ## Development
 
@@ -135,7 +169,7 @@ Highlights in PDFs, MOBI/AZW3, saving novel chapters, sync between devices, a mo
 ```
 
 Releases: raise `__version__` in `tempestread/__init__.py`, add a section to `CHANGELOG.md`, commit, then push a tag such
-as `v0.3.2`. The Release workflow tests, builds, starts the built program and publishes the ZIP with the changelog
+as `v0.4.0`. The Release workflow tests, builds, starts the built program and publishes the ZIP with the changelog
 section as notes. Do not create releases by hand.
 
 ## License

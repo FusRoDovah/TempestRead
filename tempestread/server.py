@@ -10,6 +10,7 @@ import inspect
 import json
 import logging
 import secrets
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -135,7 +136,8 @@ class Server:
                 """A picture of an online source (cover or page), fetched by the program for the page."""
                 try:
                     data, kind = api.remote_picture(token)
-                except (KeyError, AppError):
+                except (KeyError, AppError) as problem:
+                    log.info("A picture of a source is missing: %s", problem if isinstance(problem, AppError) else "no picture")
                     self._send(b"Not found", "text/plain", 404)
                     return
                 except Exception:
@@ -174,7 +176,8 @@ class Server:
 
         class Quiet(ThreadingHTTPServer):
             daemon_threads = True
-            allow_reuse_address = False
+            # On Windows this would let another program take the port; elsewhere it only allows a quick restart on the same one.
+            allow_reuse_address = sys.platform != "win32"
 
             def handle_error(self, request: Any, client_address: Any) -> None:
                 log.debug("A connection ended early", exc_info=True)

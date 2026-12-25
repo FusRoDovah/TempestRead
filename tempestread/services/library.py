@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import shutil
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -224,8 +225,10 @@ def _number(text: str) -> float | None:
 
 
 class Library:
-    def __init__(self, db: Database, covers: Path, files: OpenFiles | None = None) -> None:
+    def __init__(self, db: Database, covers: Path, files: OpenFiles | None = None, owned: Path | None = None) -> None:
+        """owned: a folder with copies made by the program (Android). Only files in there are ever deleted."""
         self._db = db
+        self.owned = owned
         self.covers = covers
         covers.mkdir(parents=True, exist_ok=True)
         self.files = files or OpenFiles()
@@ -494,7 +497,7 @@ class Library:
         return self.series(target_id)
 
     def remove_item(self, item_id: str) -> None:
-        """Remove from the library. The file itself stays where it is."""
+        """Remove from the library. The file itself stays where it is, unless it is the program's own copy."""
         item = self.item(item_id)
         self.files.forget(item["path"])
         with self._db.transaction():
@@ -502,6 +505,32 @@ class Library:
             self._drop_empty(item["series_id"])
         if item["cover"]:
             (self.covers / Path(item["cover"]).name).unlink(missing_ok=True)
+        self._delete_owned(Path(item["path"]))
+
+    def _delete_owned(self, path: Path) -> None:
+        """Delete a file (or a folder of pictures) that is one of the program's own copies, and folders left empty."""
+        if self.owned is None:
+            return
+        root, path = self.owned.resolve(), path.resolve()
+        if root not in path.parents:
+            return
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+        for folder in path.parents:
+            if folder == root or folder.parent == root or not folder.is_dir() or any(folder.iterdir()):
+                break
+            folder.rmdir()
+
+    def drop_unused(self, paths: Iterable[str]) -> None:
+        """After an import: delete the program's copies that did not become entries (duplicates, unreadable files)."""
+        used = {Path(row["path"]) for row in self._db.rows("SELECT path FROM items")}
+        for given in map(Path, paths):
+            files = [f for f in given.rglob("*") if f.is_file()] if given.is_dir() else [given]
+            for file in files:
+                if file not in used and not used.intersection(file.parents):
+                    self._delete_owned(file)
 
     def remove_series(self, series_id: str) -> None:
         for item in self._items("WHERE series_id = ?", series_id):

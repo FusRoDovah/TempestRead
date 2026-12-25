@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+- Discord can show what you read: title, volume or chapter, the time, and the cover of titles linked to AniList. Off until
+  you switch it on in Settings → Discord; titles can be hidden, and adult titles are never named (Windows only)
+- Your AniList list in TempestRead: a page with everything you read, plan, paused, finished or dropped, kept on the device
+  so it also shows without internet. Change status, score, chapters and volumes there, or on the page of a linked title
+- “Find in sources” looks for a title of your list in your online sources; following it there links it right away
+- When AniList is further than TempestRead, for example because you read on another device, “Mark as read” catches up
+- Searching a source also works when the website stumbles over an apostrophe or colon in the name (Weeb Central)
+- TempestRead for Android: the same library, readers, online sources, AniList and themes, laid out for a phone. Tap the
+  sides or swipe to turn pages, tap the middle for the controls, pinch or double tap to zoom. Webtoons open as one long
+  strip by themselves, with the next chapter at the end. Chapters keep downloading while the app is in the background
+- A book is no longer marked as finished when the window changes its size while its last chapter is still loading
+- Entries without a cover and with a single file no longer show the word “null”
+
 ## 0.3.2
 
 - Settings no longer redraw again and again while chapters download or followed titles are checked; what you type or

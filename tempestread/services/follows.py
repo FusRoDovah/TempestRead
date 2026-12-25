@@ -142,6 +142,16 @@ class Follows:
         updated["reached"] = reached
         return updated
 
+    def catch_up(self, follow_id: str, chapters: list[dict[str, Any]], reached: int) -> dict[str, Any]:
+        """Mark every chapter up to a number read, because they were read elsewhere. Returns the follow with "marked"."""
+        done = set(self.get(follow_id)["read"])
+        listed = [c for c in chapters if isinstance(c, dict) and str(c.get("url") or "")]
+        wanted = [c for c in listed if 0 <= (n if (n := chapter_number(c.get("name"))) is not None else -1) <= reached]
+        fresh = [c for c in wanted if str(c["url"]) not in done]
+        if wanted:
+            self.set_read(follow_id, wanted, True)
+        return {**self.checked(follow_id, listed), "marked": len(fresh)}
+
     def checked(self, follow_id: str, chapters: list[dict[str, Any]], info: dict[str, Any] | None = None) -> dict[str, Any]:
         """The chapter list of a check, newest first as the sources give it. Counts the chapters not read yet
         that come after the last one read. Returns the follow with "new": how many more than before."""

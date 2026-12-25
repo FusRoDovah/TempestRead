@@ -147,4 +147,20 @@ STEPS = [
         problem TEXT
     );
     """,
+    # 5: a copy of the user's AniList list, to show it without internet (anilist/entries.py).
+    """
+    CREATE TABLE anilist_entries (
+        media_id INTEGER PRIMARY KEY,
+        status TEXT NOT NULL,
+        progress INTEGER NOT NULL, progress_volumes INTEGER NOT NULL,
+        score REAL NOT NULL,             -- in the user's own way of scoring; 0: none
+        started INTEGER NOT NULL, completed INTEGER NOT NULL,   -- whether these dates are set
+        updated INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        names TEXT NOT NULL,             -- JSON list: English, Romaji, native
+        kind TEXT NOT NULL,              -- manga, manhwa, manhua, lightnovel
+        chapters INTEGER, volumes INTEGER, media_status TEXT NOT NULL, year INTEGER,
+        cover TEXT NOT NULL, url TEXT NOT NULL
+    );
+    """,
 ]

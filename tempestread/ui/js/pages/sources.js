@@ -2,7 +2,7 @@
 
 import { call } from '../api.js';
 import { attempt, button, confirm, dialog, h, icon, select, toast } from '../dom.js';
-import { setSetting, state } from '../state.js';
+import { android, setSetting, state } from '../state.js';
 import { run, stopSource } from '../sources/host.js';
 
 const KIND_NAMES = { manga: 'Manga', novel: 'Novel' };
@@ -120,7 +120,7 @@ async function optionsDialog(info, redraw) {
 
 export async function sourcesPart(view) {
   const info = await call('sources');
-  const address = h('input', { class: 'field grow', placeholder: 'https://…/index.json, or a file on this computer' });
+  const address = h('input', { class: 'field grow', placeholder: android() ? 'https://…/index.json' : 'https://…/index.json, or a file on this computer' });
   const add = async () => {
     const found = await attempt(() => call('add_source_repository', { address: address.value }));
     if (found) { toast('Repository added'); view.redraw(); }
@@ -158,10 +158,10 @@ export async function sourcesPart(view) {
     setting('Check followed titles', 'Look for new chapters of followed titles every few hours while TempestRead is open.',
       h('input', { type: 'checkbox', class: 'switch', checked: state.app.settings.follow_check, 'aria-label': 'Check followed titles',
         onchange: async (event) => { await attempt(() => setSetting('follow_check', event.target.checked)); } })),
-    setting('Send to TempestWatch', 'Followed titles that AniList does not know (or that you keep away from AniList) are added to TempestWatch as manga, manhwa, manhua, webtoon or light novel, with the chapters you read.',
+    !android() && setting('Send to TempestWatch', 'Followed titles that AniList does not know (or that you keep away from AniList) are added to TempestWatch as manga, manhwa, manhua, webtoon or light novel, with the chapters you read.',
       h('input', { type: 'checkbox', class: 'switch', checked: state.app.settings.watch_sync, 'aria-label': 'Send to TempestWatch',
         onchange: async (event) => { await attempt(() => setSetting('watch_sync', event.target.checked)); } })),
-    setting('Saved chapters', 'Chapters you save are written as CBZ files into this folder and added to the library.',
+    !android() && setting('Saved chapters', 'Chapters you save are written as CBZ files into this folder and added to the library.',
       h('div', { class: 'row' }, h('span', { class: 'mono small soft clip', style: 'max-width: 260px', title: info.download_folder }, info.download_folder),
         button('Change…', async () => {
           const chosen = await attempt(() => call('choose_download_folder'));

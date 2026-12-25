@@ -8,3 +8,13 @@ dist/
 # Design input, kept locally only
 /UI/
 /Specification
+
+# Android
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.idea/
+*.apk
+*.jks
+signing.properties

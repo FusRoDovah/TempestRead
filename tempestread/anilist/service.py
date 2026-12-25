@@ -9,6 +9,9 @@ Rules for progress:
 - Progress on AniList is never lowered.
 - The status becomes Reading, and Completed when the last chapter or volume of a finished work is done.
 - If AniList cannot be reached, the progress waits in a queue and is sent later.
+
+The user's list is kept as a local copy (entries.py), loaded again now and then. Status, score and progress the user
+changes in it by hand are sent as they are, also lower ones.
 """
 
 from __future__ import annotations
@@ -17,10 +20,12 @@ import json
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
+from tempestread.anilist.entries import Entries, check_changes
 from tempestread.anilist.http import Client, ServiceError
 from tempestread.core.errors import AppError, OfflineError, RateLimited
 from tempestread.formats.names import group_key
@@ -32,8 +37,11 @@ URL = "https://graphql.anilist.co"
 FORMATS = {"lightnovel": ["NOVEL"], "manga": ["MANGA", "ONE_SHOT"], "comic": ["MANGA", "ONE_SHOT"]}
 TRACKED = tuple(FORMATS)
 RETRY_EVERY = 600
-_MEDIA = "id format status chapters volumes siteUrl title { romaji english native } synonyms coverImage { large } startDate { year }"
-_ENTRY = "id status progress progressVolumes startedAt { year month day } completedAt { year month day }"
+REFRESH_EVERY = 3600  # the copy of the list, while the program runs
+STALE = 600  # opening the list loads it again when it is older
+CHUNK = 500  # entries per request, the most AniList gives
+_MEDIA = "id format status chapters volumes countryOfOrigin siteUrl title { romaji english native } synonyms coverImage { large } startDate { year }"
+_ENTRY = "id status score progress progressVolumes updatedAt startedAt { year month day } completedAt { year month day }"
 
 
 class AniListApi:
@@ -108,7 +116,7 @@ def plan(entry: dict[str, Any] | None, media: dict[str, Any], chapters: int | No
     return changes
 
 
-_KINDS = {"status": "MediaListStatus", "progress": "Int", "progressVolumes": "Int", "startedAt": "FuzzyDateInput",
+_KINDS = {"status": "MediaListStatus", "progress": "Int", "progressVolumes": "Int", "score": "Float", "startedAt": "FuzzyDateInput",
           "completedAt": "FuzzyDateInput"}
 
 
@@ -126,6 +134,10 @@ class AniList:
         self._worker: threading.Thread | None = None
         self._busy = threading.Lock()
         self.last_problem: str | None = None
+        self.entries = Entries(db)
+        self._refreshing = threading.Lock()
+        self._loaded: float | None = None  # when the list was loaded, on time.monotonic()
+        self.list_problem: str | None = None
 
     # Account
 
@@ -139,6 +151,7 @@ class AniList:
         if token.count(".") != 2 or not token.isascii() or any(c.isspace() for c in token):
             raise AppError("This is not an access token of AniList")
         user = self._api.ask("query { Viewer { id name } }", {}, token)["Viewer"]
+        self._forget_list()  # it may be another account
         self._secrets.set("anilist.token", token)
         self._secrets.set("anilist.user", user["name"])
         self.wake()
@@ -147,12 +160,107 @@ class AniList:
     def disconnect(self) -> None:
         self._secrets.set("anilist.token", None)
         self._secrets.set("anilist.user", None)
+        self._forget_list()
+
+    def _forget_list(self) -> None:
+        self.entries.clear()
+        self._loaded = None
+        self.list_problem = None
+        for name in ("time", "scores"):
+            self._note(name, None)
+
+    def _note(self, name: str, value: str | None) -> None:
+        if value is None:
+            self._db.run("DELETE FROM settings WHERE key = ?", f"note.anilist.list.{name}")
+        else:
+            self._db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", f"note.anilist.list.{name}", json.dumps(value))
+
+    def _noted(self, name: str) -> str | None:
+        found = self._db.value("SELECT value FROM settings WHERE key = ?", f"note.anilist.list.{name}")
+        return json.loads(found) if found else None
 
     def _token(self) -> str:
         token = self._secrets.get("anilist.token")
         if not token:
             raise AppError("AniList is not connected")
         return token
+
+    # The user's list
+
+    def score_format(self) -> str:
+        return self._noted("scores") or "POINT_100"
+
+    def overview(self) -> dict[str, Any]:
+        """The local copy of the list. stale: it should be loaded again."""
+        user = self.user()
+        return {"user": user, "entries": self.entries.all() if user else [], "loaded": self._noted("time") if user else None,
+                "scores": self.score_format(), "problem": self.list_problem,
+                "stale": bool(user) and (self._loaded is None or time.monotonic() - self._loaded > STALE)}
+
+    def refresh(self, patience: float = 30) -> bool:
+        """Load the list from AniList. True if something in it changed."""
+        asked = time.monotonic()
+        with self._refreshing:
+            if self._loaded is not None and self._loaded > asked:
+                return False  # someone else just did it
+            token = self._token()
+            self.entries.begin()
+            try:
+                viewer = self._api.ask("query { Viewer { id name mediaListOptions { scoreFormat } } }", {}, token, patience)["Viewer"]
+                found: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+                chunk, more = 1, True
+                while more and chunk <= 100:
+                    reply = self._api.ask(f"""query ($user: Int, $chunk: Int) {{ MediaListCollection(userId: $user, type: MANGA,
+                        chunk: $chunk, perChunk: {CHUNK}) {{ hasNextChunk lists {{ entries {{ {_ENTRY} media {{ {_MEDIA} }} }} }} }} }}""",
+                                          {"user": viewer["id"], "chunk": chunk}, token, patience)["MediaListCollection"]
+                    for part in reply.get("lists") or []:  # own lists repeat entries of the others
+                        for entry in part.get("entries") or []:
+                            if entry and entry.get("media"):
+                                found[entry["media"]["id"]] = (entry["media"], entry)
+                    more = bool(reply.get("hasNextChunk"))
+                    chunk += 1
+            except AppError as problem:
+                self.list_problem = str(problem)
+                raise
+            if self._secrets.get("anilist.token") != token:
+                return False  # disconnected or another account in the meantime
+            changed = self.entries.replace(list(found.values()))
+            self._note("scores", (viewer.get("mediaListOptions") or {}).get("scoreFormat") or "POINT_100")
+            self._note("time", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            self._loaded = time.monotonic()
+            self.list_problem = None
+        if changed:
+            self._changed()
+        return changed
+
+    def edit(self, media_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+        """Change an entry the way the user wants it; adds the title to the list if it is not on it."""
+        values = check_changes(changes, self.score_format())
+        token = self._token()
+        known = self.entries.get(media_id) or {}
+        status = values.get("status")
+        if status and status != known.get("status"):
+            if status == "CURRENT" and not known.get("started"):
+                values["startedAt"] = _fuzzy_today()
+            if status == "COMPLETED":  # as on AniList's own page: everything read, today
+                if not known.get("completed"):
+                    values["completedAt"] = _fuzzy_today()
+                for name, total in (("progress", known.get("chapters")), ("progressVolumes", known.get("volumes"))):
+                    if total:
+                        values[name] = max(total, values.get(name, 0))
+        saved = self._save(media_id, values, token, 15)
+        if "progress" in changes or "progressVolumes" in changes:  # what the user says counts, not what still waited
+            self._db.run("DELETE FROM anilist_queue WHERE series_id IN (SELECT id FROM series WHERE anilist_id = ?)", media_id)
+            self._db.run("DELETE FROM anilist_follow_queue WHERE follow_id IN (SELECT id FROM follows WHERE anilist_id = ?)", media_id)
+        self.entries.remember(saved["media"], saved)
+        return self.entries.get(media_id) or {}
+
+    def _save(self, media_id: int, changes: dict[str, Any], token: str, patience: float) -> dict[str, Any]:
+        values = {"mediaId": media_id, **changes}
+        declared = ", ".join(f"${name}: {_KINDS.get(name, 'Int')}" for name in values)
+        passed = ", ".join(f"{name}: ${name}" for name in values)
+        return self._api.ask(f"mutation ({declared}) {{ SaveMediaListEntry({passed}) {{ {_ENTRY} media {{ {_MEDIA} }} }} }}", values,
+                             token, patience=patience)["SaveMediaListEntry"]
 
     # Linking
 
@@ -314,12 +422,10 @@ class AniList:
         media = reply["Media"]
         changes = plan(media.get("mediaListEntry"), media, chapters, volumes)
         if not changes:
+            self.entries.remember(media, media.get("mediaListEntry"))
             return {"sent": False, "entry": media.get("mediaListEntry")}
-        values = {"mediaId": media_id, **changes}
-        declared = ", ".join(f"${name}: {_KINDS.get(name, 'Int')}" for name in values)
-        passed = ", ".join(f"{name}: ${name}" for name in values)
-        saved = self._api.ask(f"mutation ({declared}) {{ SaveMediaListEntry({passed}) {{ {_ENTRY} }} }}", values, token,
-                              patience=60)["SaveMediaListEntry"]
+        saved = self._save(media_id, changes, token, 60)
+        self.entries.remember(media, saved)
         return {"sent": True, "entry": saved}
 
     def flush(self) -> int:
@@ -383,6 +489,10 @@ class AniList:
                         self.flush()
                         if match_new():
                             self.match_all()
+                        if self._loaded is None or time.monotonic() - self._loaded > REFRESH_EVERY:
+                            self.refresh(60)
+                except AppError as problem:  # offline, or AniList has a problem: tried again later
+                    log.info("AniList work waits: %s", problem)
                 except Exception:
                     log.exception("AniList work failed")
                 self._wake.wait(RETRY_EVERY)

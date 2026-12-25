@@ -18,3 +18,5 @@ export async function setSetting(key, value) {
 }
 
 export const settings = () => state.app.settings;
+/** The Android app: no Explorer, no other Tempest apps, files are the app's own copies. */
+export const android = () => state.app?.platform === 'android';

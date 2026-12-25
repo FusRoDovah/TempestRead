@@ -3,7 +3,8 @@
 
 import { call } from '../api.js';
 import { attempt, button, chip, copy, h, iconButton, toast } from '../dom.js';
-import { setSetting, state } from '../state.js';
+import { gestures, touch } from '../phone.js';
+import { android, setSetting, state } from '../state.js';
 import { marksList } from './side.js';
 
 export function comicReader(shell) {
@@ -14,9 +15,11 @@ export function comicReader(shell) {
   const kind = data.series.kind;
   // Manga and comics have their own default direction; books (PDF) read left to right.
   let direction = data.series.direction ?? (kind === 'manga' ? s().manga_direction : kind === 'comic' ? s().comic_direction : 'ltr');
+  if (touch() && data.webtoon && !data.series.direction) direction = 'vertical';
   let page = 0;
   let zoom = 1;
   let observer = null;
+  let closed = false;
   let wheelAt = 0;
   const pdf = data.item.format === 'pdf';
   let found = null; // the search hit shown on its page: { page, boxes }
@@ -36,7 +39,7 @@ export function comicReader(shell) {
   const marksRefresh = {};
   const left = h('div', { class: 'r-panel', hidden: true });
   const right = h('div', { class: 'r-panel right', hidden: true });
-  const where = h('span', { class: 'mono soft' });
+  const where = h('span', { class: 'mono soft where-now' });
   const slider = h('input', { type: 'range', min: 1, max: count, value: 1, 'aria-label': 'Page', style: 'max-width: 420px',
     oninput: (event) => go(Number(event.target.value) - 1) });
 
@@ -50,14 +53,20 @@ export function comicReader(shell) {
 
   function sizeImages() {
     const fit = s().manga_fit;
-    view.className = `comic ${strip() ? 'strip' : `fit-${fit}`} ${double() ? 'double' : ''}`;
+    view.className = `comic ${strip() ? 'strip' : `fit-${fit}`} ${double() ? 'double' : ''} ${zoom > 1 ? 'zoomed' : ''}`;
+    view.style.setProperty('--zoom', String(zoom));
+    shell.background(s().manga_background);
     view.style.setProperty('--gap', `${double() || strip() ? s().manga_gap : 0}px`);
     stage.style.background = s().manga_background;
     for (const img of view.querySelectorAll('img')) {
-      img.style.height = img.style.width = img.style.maxHeight = img.style.maxWidth = '';
+      img.style.flex = img.style.height = img.style.width = img.style.maxHeight = img.style.maxWidth = '';
       if (zoom === 1 || strip()) continue;
       if (fit === 'width') img.style.width = `${(double() ? 50 : 100) * zoom}%`;
-      else { img.style.maxHeight = 'none'; img.style.maxWidth = 'none'; img.style.height = `${stage.clientHeight * zoom}px`; }
+      else if (fit === 'height' && img.naturalWidth) { // the fitted size, enlarged: a narrow window fits to the width
+        const fitted = Math.min(stage.clientWidth / (double() ? 2 : 1) / img.naturalWidth, stage.clientHeight / img.naturalHeight);
+        img.style.maxHeight = 'none'; img.style.maxWidth = 'none'; img.style.flex = 'none';
+        img.style.width = `${img.naturalWidth * fitted * zoom}px`;
+      } else { img.style.maxHeight = 'none'; img.style.maxWidth = 'none'; img.style.height = `${stage.clientHeight * zoom}px`; }
     }
     if (strip()) view.style.setProperty('--strip', `${Math.round(900 * zoom)}px`);
     requestAnimationFrame(paintHits);
@@ -77,7 +86,11 @@ export function comicReader(shell) {
   }
 
   function preload(from) {
-    for (let n = from; n < Math.min(count, from + 4); n++) new Image().src = url(n);
+    for (let n = from; n < Math.min(count, from + 4); n++) {
+      const img = new Image();
+      if (touch()) img.addEventListener('load', () => looksLikeStrip(img), { once: true });
+      img.src = url(n);
+    }
   }
 
   function drawPaged() {
@@ -88,17 +101,28 @@ export function comicReader(shell) {
     if (direction === 'rtl') shown.reverse();
     view.replaceChildren(...shown);
     view.style.flexDirection = '';
-    stage.replaceChildren(view, ...zones);
+    stage.replaceChildren(...(touch() ? [view] : [view, ...zones]));
     sizeImages();
     view.scrollTo(0, 0);
+    if (touch()) for (const img of shown) img.addEventListener('load', () => looksLikeStrip(img), { once: true });
     preload(start + shown.length);
+  }
+
+  /** Webtoons come as very tall pictures: without a chosen direction, they are shown as a strip. */
+  function looksLikeStrip(img) {
+    if (closed || pdf || data.series.direction || strip() || img.naturalHeight < img.naturalWidth * 1.8) return;
+    direction = 'vertical';
+    draw();
+    optionsDraw();
   }
 
   function drawStrip() {
     observer?.disconnect();
     const images = Array.from({ length: count }, (_, n) => h('img', { src: url(n), alt: `Page ${n + 1}`, loading: n < page + 3 && n >= page - 1 ? 'eager' : 'lazy',
       'data-page': n, draggable: 'false', onload: (event) => event.target.setAttribute('data-loaded', '') }));
-    view.replaceChildren(...images);
+    view.replaceChildren(...images, h('div', { class: 'strip-end' },
+      data.previous && button('Previous', () => shell.go(data.previous), { symbol: 'skip_previous' }),
+      data.next ? button('Next', () => shell.go(data.next), { style: 'primary', symbol: 'skip_next' }) : h('span', { class: 'soft' }, 'No newer one yet')));
     stage.replaceChildren(view);
     sizeImages();
     images[page]?.scrollIntoView();
@@ -131,7 +155,7 @@ export function comicReader(shell) {
   function next() {
     shell.touch();
     if (strip()) { view.scrollBy({ top: view.clientHeight * 0.85, behavior: 'smooth' }); return; }
-    if (zoom > 1 && view.scrollHeight > view.clientHeight + view.scrollTop + 4) { view.scrollBy({ top: view.clientHeight * 0.85, behavior: 'smooth' }); return; }
+    if (zoom > 1 && !touch() && view.scrollHeight > view.clientHeight + view.scrollTop + 4) { view.scrollBy({ top: view.clientHeight * 0.85, behavior: 'smooth' }); return; }
     const after = spreadStart(page) + spreadPages(spreadStart(page)).length;
     if (after < count) go(after);
     else { report(); if (data.next) toast(online ? 'End of this chapter' : 'End of this file', { action: 'Next', run: () => shell.go(data.next) }); }
@@ -148,6 +172,45 @@ export function comicReader(shell) {
   function setZoom(value) {
     zoom = Math.max(1, Math.min(4, Math.round(value * 4) / 4));
     sizeImages();
+  }
+
+  /** Zoom so that the place under (x, y) of the window stays there. */
+  function zoomAt(value, x, y) {
+    const box = view.getBoundingClientRect();
+    const target = document.elementFromPoint(x, y)?.closest?.('.comic img') ?? view.querySelector('img');
+    if (!target) return;
+    const was = target.getBoundingClientRect();
+    const across = (x - was.left) / Math.max(1, was.width);
+    const down = (y - was.top) / Math.max(1, was.height);
+    zoom = Math.max(1, Math.min(4, value));
+    sizeImages();
+    const now = target.getBoundingClientRect();
+    view.scrollBy({ left: now.left + across * now.width - Math.max(box.left, Math.min(box.right, x)),
+      top: now.top + down * now.height - Math.max(box.top, Math.min(box.bottom, y)), behavior: 'instant' });
+  }
+
+  if (touch()) {
+    let start = null;
+    let queued = 0;
+    gestures(stage, {
+      width: () => stage.clientWidth,
+      tap: (x) => {
+        shell.touch();
+        if (strip() || (x >= 0.3 && x <= 0.7)) shell.controls();
+        else if ((x > 0.7) === (direction !== 'rtl')) next(); else previous();
+      },
+      double: (x, y) => { zoomAt(zoom > 1 ? 1 : 2, x, y); optionsDraw(); },
+      swipes: () => !strip() && zoom === 1,
+      swipe: (way) => ((way > 0) === (direction !== 'rtl') ? next() : previous()),
+      pinch: {
+        start: (x, y) => { start = { x, y, zoom }; },
+        move: (factor) => {
+          cancelAnimationFrame(queued);
+          queued = requestAnimationFrame(() => zoomAt(start.zoom * factor, start.x, start.y));
+        },
+        end: () => { if (zoom < 1.08) { cancelAnimationFrame(queued); zoom = 1; sizeImages(); } optionsDraw(); },
+      },
+    });
   }
 
   async function addMark() {
@@ -246,14 +309,16 @@ export function comicReader(shell) {
     shell.top(
       !online && button(data.toc?.length ? 'Contents' : 'Marks', () => { left.hidden = !left.hidden; right.hidden = true; }, { style: 'ghost small', symbol: data.toc?.length ? 'toc' : 'bookmarks' }),
       !online && button('Bookmark', addMark, { style: 'ghost small', symbol: 'bookmark_add' }),
-      pdf && button('Find', () => showRight('search'), { style: 'ghost small', symbol: 'search' }),
-      pdf && button('Copy text', copyText, { style: 'ghost small', symbol: 'content_copy' }),
+      pdf && !android() && button('Find', () => showRight('search'), { style: 'ghost small', symbol: 'search' }),
+      pdf && !android() && button('Copy text', copyText, { style: 'ghost small', symbol: 'content_copy' }),
       button('Options', () => showRight('look'), { style: 'ghost small', symbol: 'tune' })),
     h('div', { class: 'r-body' }, left, stage, right),
     h('div', { class: 'r-bottom' },
-      button('Previous', () => (direction === 'rtl' ? next() : previous()), { style: 'ghost small', symbol: 'chevron_left' }),
+      shell.skip(data.previous, 'skip_previous', 'Previous'),
+      button('Previous', () => (direction === 'rtl' ? next() : previous()), { style: 'ghost small phone-hide', symbol: 'chevron_left' }),
       h('div', { class: 'row grow', style: 'justify-content: center; gap: 16px' }, where, slider),
-      button('Next', () => (direction === 'rtl' ? previous() : next()), { style: 'ghost small', symbol: 'chevron_right' })));
+      button('Next', () => (direction === 'rtl' ? previous() : next()), { style: 'ghost small phone-hide', symbol: 'chevron_right' }),
+      shell.skip(data.next, 'skip_next', 'Next')));
 
   return {
     async start(position) {
@@ -274,6 +339,6 @@ export function comicReader(shell) {
       (step > 0 ? next : previous)();
     },
     resize: () => sizeImages(),
-    close: () => observer?.disconnect(),
+    close: () => { closed = true; observer?.disconnect(); },
   };
 }

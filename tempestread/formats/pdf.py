@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tempestread.core.errors import AppError
+from tempestread.core.paths import ANDROID
 
 PDFIUM = threading.Lock()
 PAGE_HEIGHT = 2000      # pixels of a rendered page, enough for a sharp full-screen page
@@ -204,3 +205,7 @@ def _merge(boxes: list[list[float]]) -> list[list[float]]:
         else:
             merged.append(list(box))
     return merged
+
+
+if ANDROID:  # PDFium for Python does not exist there; the system brings its own
+    from tempestread.formats.pdf_android import Pdf  # noqa: F811

@@ -16,7 +16,8 @@ let lastSource = null;
 const filterSets = new Map(); // per source: { start, chosen } search filters
 
 const text = (value) => (value === null || value === undefined ? '' : String(value)).trim();
-export const titleHref = (id, link) => `#/browse/${id}/title?link=${encodeURIComponent(link)}`;
+/** media: the AniList entry the user looks for, linked when the title is followed. */
+export const titleHref = (id, link, media = null) => `#/browse/${id}/title?link=${encodeURIComponent(link)}${media ? `&media=${media}` : ''}`;
 export const onlineHref = (id, link, chapter) => `#/online/${id}?link=${encodeURIComponent(link)}&chapter=${encodeURIComponent(chapter)}`;
 
 /** The details of a title with its chapters, asked once per visit. */
@@ -43,10 +44,30 @@ async function coverAddresses(id, items) {
   items.forEach((item, i) => { item.picture = wanted[i] ? tokens[i] ?? null : null; });
 }
 
-function tile(id, kind, item) {
-  return h('a', { class: 'card link tile', href: titleHref(id, text(item.link)), title: text(item.name) },
+function tile(id, kind, item, media = null) {
+  return h('a', { class: 'card link tile', href: titleHref(id, text(item.link), media), title: text(item.name) },
     cover(item.picture, kind === 'novel' ? 'lightnovel' : 'manga'),
     h('h3', {}, text(item.name) || 'Untitled'));
+}
+
+/** Some websites find nothing when a name has an apostrophe or a colon in it. */
+const plainWords = (words) => words.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+/** The first results of a source as tiles (for the page of an AniList entry): the first of the names that finds something. */
+export async function searchSource(source, names, media) {
+  const tries = [...new Set(names.flatMap((name) => [name, plainWords(name)]))].filter(Boolean).slice(0, 5);
+  const exact = new Set(names.map((name) => plainWords(name).toLowerCase()));
+  let items = [];
+  for (const words of tries) {
+    const found = await run(source.id, 'search', words, 1, []);
+    items = (Array.isArray(found?.list) ? found.list : []).filter((item) => item && text(item.link));
+    if (items.length) break;
+  }
+  const same = (item) => exact.has(plainWords(text(item.name)).toLowerCase());
+  items = [...items.filter(same), ...items.filter((item) => !same(item))].slice(0, 12);
+  await coverAddresses(source.id, items);
+  for (const item of items) listed.set(`${source.id}\n${text(item.link)}`, { name: text(item.name), imageUrl: text(item.imageUrl) });
+  return items.map((item) => tile(source.id, source.kind, item, media));
 }
 
 function sourcePicker(installed, id, mode, query) {
@@ -109,8 +130,13 @@ async function listPage(view, installed, id) {
     drawStatus();
     try {
       const page = kept.page + 1;
-      const found = mode === 'search' ? await run(id, 'search', query, page, chosenFilters)
+      const ask = () => run(id, 'search', kept.words ?? query, page, chosenFilters);
+      let found = mode === 'search' ? await ask()
         : await run(id, mode === 'latest' ? 'getLatestUpdates' : 'getPopular', page);
+      if (mode === 'search' && page === 1 && !found?.list?.length && plainWords(query) && plainWords(query) !== query) {
+        kept.words = plainWords(query);
+        found = await ask();
+      }
       const items = Array.isArray(found?.list) ? found.list.filter((item) => item && text(item.link)) : [];
       await coverAddresses(id, items);
       const known = new Set(kept.items.map((item) => text(item.link)));
@@ -131,7 +157,7 @@ async function listPage(view, installed, id) {
     h('div', { class: 'heading' }, h('h1', {}, 'Browse'),
       h('div', { class: 'row wrap' }, sourcePicker(installed, id, mode, query),
         button('Options', () => { location.hash = '#/settings/sources'; }, { style: 'ghost small', symbol: 'tune' }))),
-    h('div', { class: 'row wrap between' },
+    h('div', { class: 'row wrap between browse-tools' },
       h('div', { class: 'row wrap' }, chip('Popular', mode === 'popular', () => { location.hash = `#/browse/${id}`; }),
         chip('Latest', mode === 'latest', () => { location.hash = `#/browse/${id}?mode=latest`; }),
         query && chip(`Search: “${query}” ✕`, true, () => { location.hash = searchHref('', filtered); }),
@@ -172,7 +198,7 @@ function downloadsBox(id, title, view) {
     clearTimeout(downloadTimer);
     if (!view.current()) return;
     const jobs = (await call('downloads').catch(() => [])).filter((job) => job.source === id && job.series === title);
-    box.replaceChildren(...jobs.map((job) => h('div', { class: 'card line small' },
+    box.replaceChildren(...jobs.map((job) => h('div', { class: 'card line small download' },
       icon({ done: 'check_circle', failed: 'error', cancelled: 'block' }[job.state] ?? 'downloading', { done: 'good', failed: 'bad' }[job.state] ?? 'soft'),
       h('span', { class: 'grow clip' }, job.chapter),
       h('span', { class: `mono ${job.state === 'failed' ? 'bad' : 'soft'}` }, job.state === 'running' ? `${job.done} / ${job.total}`
@@ -219,7 +245,7 @@ async function titlePage(view, installed, id, link) {
   if (!view.current()) return () => {};
   const readUrls = new Set(follow?.read ?? []);
   const again = () => titlePage(view, installed, id, link);
-  const following = followBox({ id, link, detail, name, website, chapters, follow, redraw: again });
+  const following = followBox({ id, link, detail, name, website, chapters, follow, redraw: again, media: Number(view.query.get('media')) || null });
   const markRead = async (list, read) => {
     if (await attempt(() => call('follow_mark', { follow_id: follow.id, chapters: chapterList(list), read }))) again();
   };
@@ -258,7 +284,7 @@ async function titlePage(view, installed, id, link) {
     downloads.box,
     h('div', { class: 'row between' }, h('h2', {}, `${plural(chapters.length, 'chapter')}`),
       follow && follow.unread > 0 && h('span', { class: 'tag good' }, `${follow.unread} new`)),
-    chapters.length ? h('div', { class: 'list' }, chapters.map((chapter, index) => h('div', { class: `card line${readUrls.has(text(chapter.url)) ? ' read' : ''}` },
+    chapters.length ? h('div', { class: 'list' }, chapters.map((chapter, index) => h('div', { class: `card line chapter${readUrls.has(text(chapter.url)) ? ' read' : ''}` },
       follow && readToggle(readUrls.has(text(chapter.url)), () => markRead([chapter], !readUrls.has(text(chapter.url))),
         () => markRead(chapters.slice(index), true)),
       h('a', { class: 'grow stack', style: 'gap: 2px; min-width: 0', href: onlineHref(id, link, text(chapter.url)) },

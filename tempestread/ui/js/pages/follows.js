@@ -3,7 +3,8 @@
 import { call } from '../api.js';
 import { attempt, button, chip, cover, empty, h, icon, toast } from '../dom.js';
 import { ago, plural } from '../format.js';
-import { state } from '../state.js';
+import { android, state } from '../state.js';
+import { entryLine } from '../entry.js';
 import { pictures } from '../sources/host.js';
 
 const text = (value) => (value === null || value === undefined ? '' : String(value)).trim();
@@ -15,13 +16,13 @@ let checking = null;
 export const chapterList = (chapters) => chapters.map((c) => ({ url: text(c.url), name: text(c.name) }));
 
 /** What a title page shows about following: the Follow button and, when followed, where the progress goes. */
-export function followBox({ id, link, detail, name, website, chapters, follow, redraw }) {
+export function followBox({ id, link, detail, name, website, chapters, follow, redraw, media = null }) {
   const follow_ = async () => {
-    const made = await attempt(() => call('follow_title', { source_id: id, link, info: {
+    const made = await attempt(() => call('follow_title', { source_id: id, link, media_id: media, info: {
       name, cover_url: text(detail.imageUrl), website: website ?? '', genres: Array.isArray(detail.genre) ? detail.genre.map(text).filter(Boolean) : [] } }));
     if (!made) return;
     await call('follow_checked', { follow_id: made.id, chapters: chapterList(chapters) }).catch(() => null);
-    toast(`Following ${name}`);
+    toast(made.anilist_state === 'linked' ? `Following ${name} · linked to AniList` : `Following ${name}`);
     redraw();
   };
   const toggle = follow
@@ -37,7 +38,8 @@ function anilistPanel(follow, name, redraw) {
   box.append(head);
   const where = h('p', { class: 'small soft' });
   const progress = follow.last_number ? `Read up to chapter ${follow.last_number}` : 'Nothing read yet';
-  const sendWatch = h('span', {}, `TempestWatch gets this title as ${KIND_NAMES[follow.watch_kind] ?? 'Manga'}${state.app.settings.watch_sync ? '' : ' (switched off in Settings)'}.`);
+  const local = android() ? 'On this phone' : 'TempestWatch';
+  const sendWatch = h('span', {}, android() ? 'The progress is kept on this phone.' : `TempestWatch gets this title as ${KIND_NAMES[follow.watch_kind] ?? 'Manga'}${state.app.settings.watch_sync ? '' : ' (switched off in Settings)'}.`);
   const results = h('div', {});
   const search = async (words) => {
     results.replaceChildren(h('div', { class: 'loading' }));
@@ -54,13 +56,13 @@ function anilistPanel(follow, name, redraw) {
   const searchRow = h('div', { class: 'row' }, input, button('Search', () => search(input.value), { symbol: 'search' }));
   const away = button('Not on AniList', async () => { if (await attempt(() => call('follow_unlink', { follow_id: follow.id, never: true }))) redraw(); }, { style: 'small ghost' });
   if (!state.app.anilist) {
-    head.append(h('span', { class: 'tag' }, 'TempestWatch'));
+    head.append(h('span', { class: 'tag' }, local));
     where.append(`${progress}. `, sendWatch, ' Connect AniList in Settings to send it there instead.');
     box.append(where);
   } else if (follow.anilist_state === 'linked') {
     head.append(h('span', { class: 'tag good' }, 'AniList'));
     where.append(`${progress}. Linked to `, h('strong', {}, follow.anilist_title ?? '?'), '; finished chapters go to AniList, never lower than it has.');
-    box.append(where, h('div', { class: 'row wrap' },
+    box.append(where, entryLine(follow.anilist_id, follow.anilist_title ?? name, { follow: follow.id }, redraw), h('div', { class: 'row wrap' },
       button('Change', () => { box.append(searchRow, results); search(name); }, { style: 'small ghost' }),
       button('Unlink', async () => { if (await attempt(() => call('follow_unlink', { follow_id: follow.id, never: true }))) redraw(); }, { style: 'small ghost danger' })));
   } else if (follow.anilist_state === 'unsure') {
@@ -69,7 +71,7 @@ function anilistPanel(follow, name, redraw) {
     box.append(where, searchRow, results, h('div', { class: 'row' }, away));
     results.append(h('div', { class: 'candidates' }, (follow.anilist_candidates ?? []).map(candidate)));
   } else if (follow.anilist_state === 'missing' || follow.anilist_state === 'off') {
-    head.append(h('span', { class: 'tag' }, 'TempestWatch'));
+    head.append(h('span', { class: 'tag' }, local));
     where.append(`${progress}. ${follow.anilist_state === 'missing' ? 'AniList does not know this title. ' : ''}`, sendWatch);
     box.append(where, h('div', { class: 'row wrap' },
       button('Search AniList…', () => { box.append(searchRow, results); search(name); }, { style: 'small ghost' }),
@@ -118,6 +120,8 @@ export function watchFollows() {
   };
   setTimeout(tick, 60 * 1000);
   setInterval(tick, 15 * 60 * 1000);
+  // Android stops the clock while another app is in front
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && android()) setTimeout(tick, 5000); });
 }
 
 function followTile(follow, picture) {
@@ -130,7 +134,7 @@ function followTile(follow, picture) {
       h('span', { class: 'mono small soft clip' }, [KIND_NAMES[follow.watch_kind], follow.last_name ? `Last read: ${follow.last_name}` : 'Not started',
         follow.latest_name && `Latest: ${follow.latest_name}`].filter(Boolean).join(' · ')),
       h('span', { class: 'mono small faint' }, [follow.checked ? `checked ${ago(follow.checked)}` : 'not checked yet',
-        { linked: 'AniList', missing: 'TempestWatch', off: 'TempestWatch', unsure: 'AniList: choose' }[follow.anilist_state]].filter(Boolean).join(' · '))),
+        { linked: 'AniList', missing: android() ? '' : 'TempestWatch', off: android() ? '' : 'TempestWatch', unsure: 'AniList: choose' }[follow.anilist_state]].filter(Boolean).join(' · '))),
     follow.unread > 0 && h('span', { class: 'tag good' }, `${follow.unread} new`),
     continueAt && h('a', { class: 'btn small', href: onlineHref(follow.source_id, follow.link, continueAt) }, icon('auto_stories'), 'Continue'));
 }

@@ -2,7 +2,7 @@
 
 import { bar, button, cover, h, icon } from './dom.js';
 import { FORMATS, KINDS, STATUSES, STATUS_STYLE, percent, unitName } from './format.js';
-import { state } from './state.js';
+import { android, state } from './state.js';
 
 /** The library as the user wants to see it: one entry per series, or one per file. */
 export function entries(cards) {
@@ -38,7 +38,7 @@ export function tile(card) {
     ? `${card.done} / ${card.count} ${unit === 'Ch.' ? 'ch.' : 'vol.'}` : percent(card.progress);
   const pic = cover(card.cover, card.kind, '');
   pic.append(h('span', { class: 'badges' }, h('span', { class: 'tag' }, KINDS[card.kind]?.name ?? card.kind), anilistBadge(card)),
-    card.missing ? h('span', { class: 'tag bad count' }, 'Missing') : card.entry === 'series' && card.count > 1 ? h('span', { class: 'tag violet count' }, String(card.count)) : null);
+    card.missing ? h('span', { class: 'tag bad count' }, 'Missing') : card.entry === 'series' && card.count > 1 ? h('span', { class: 'tag violet count' }, String(card.count)) : '');
   return h('a', { class: 'card link tile', href: seriesHref(card), title: card.title }, pic,
     h('div', { class: 'stack', style: 'gap: 4px' },
       h('h3', {}, card.title),
@@ -65,5 +65,5 @@ export function readButton(item, label = null) {
 }
 
 export const emptyLibrary = () => h('div', { class: 'empty' }, icon('library_add', 'huge'),
-  h('p', {}, 'Your library is empty. Import EPUB and PDF files, comic archives (CBZ, CBR, CB7) or folders of pictures.'),
-  h('p', { class: 'small faint' }, 'Files stay where they are; TempestRead only remembers where they are.'));
+  h('p', {}, `Your library is empty. Import EPUB and PDF files, comic archives (${android() ? 'CBZ' : 'CBZ, CBR, CB7'}) or folders of pictures.`),
+  h('p', { class: 'small faint' }, android() ? 'TempestRead makes its own copies; your files stay as they are.' : 'Files stay where they are; TempestRead only remembers where they are.'));

@@ -3,6 +3,7 @@
 import { call } from '../api.js';
 import { attempt, bar, button, empty, h, icon, iconButton } from '../dom.js';
 import { plural, size } from '../format.js';
+import { android } from '../state.js';
 import { titleHref } from './browse.js';
 
 const STATE = {
@@ -33,14 +34,14 @@ export async function downloads(view) {
         active.includes(job) && iconButton('close', 'Cancel', () => act('cancel_download', { job_id: job.id }), 'ghost small'),
         (job.state === 'failed' || job.state === 'cancelled') && button('Retry', () => act('retry_download', { job_id: job.id }), { style: 'small', symbol: 'refresh' }),
         job.state === 'done' && job.item_id && button('Read', () => { location.hash = `#/read/${job.item_id}`; }, { style: 'small primary' }),
-        job.state === 'done' && job.item_id && iconButton('folder_open', 'Show in folder', () => attempt(() => call('reveal', { item_id: job.item_id })), 'ghost small'));
+        !android() && job.state === 'done' && job.item_id && iconButton('folder_open', 'Show in folder', () => attempt(() => call('reveal', { item_id: job.item_id })), 'ghost small'));
     };
     view.show(h('section', { class: 'stack loose' },
       h('div', { class: 'heading' }, h('h1', {}, 'Downloads'),
         h('div', { class: 'row wrap' },
           button(data.paused ? 'Resume' : 'Pause', () => act('pause_downloads', { paused: !data.paused }), { symbol: data.paused ? 'play_arrow' : 'pause', disabled: !data.paused && !active.length }),
           button('Clear finished', () => act('clear_downloads'), { style: 'ghost', symbol: 'clear_all', disabled: !ended }),
-          button('Folder', () => attempt(() => call('open_download_folder')), { style: 'ghost', symbol: 'folder_open' }))),
+          !android() && button('Folder', () => attempt(() => call('open_download_folder')), { style: 'ghost', symbol: 'folder_open' }))),
       data.paused && h('div', { class: 'notice' }, icon('pause_circle', 'accent'), h('span', { class: 'grow' }, 'Downloads are paused. The running chapter waits after its current page.')),
       data.jobs.length ? h('div', { class: 'list' }, data.jobs.map(row))
         : empty('download', 'Nothing is being saved. Save chapters from a title page in Browse Online; they are added to the library as CBZ files.')));

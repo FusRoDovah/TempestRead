@@ -4,8 +4,9 @@ import { call, fileData } from '../api.js';
 import { ask, attempt, bar, button, confirm, cover, dialog, empty, h, icon, iconButton, labelled, menu, select, toast } from '../dom.js';
 import { FORMATS, KINDS, STATUSES, STATUS_STYLE, ago, duration, percent, size, unitName } from '../format.js';
 import { readButton } from '../parts.js';
+import { entryLine } from '../entry.js';
 import { collectionMenu } from './collections.js';
-import { loadLibrary, state } from '../state.js';
+import { android, loadLibrary, state } from '../state.js';
 
 /** Save the bookmarks, notes and highlights of one series (or all) as a Markdown file. */
 export async function exportMarks(seriesId = null) {
@@ -113,6 +114,7 @@ function anilistBox(data, redraw) {
       h('p', { class: 'small soft' }, data.kind === 'lightnovel'
         ? 'When you finish a volume, its number goes to AniList as your volume progress.'
         : 'When you finish a chapter, its number goes to AniList as your chapter progress (volumes without chapter numbers count as volumes).'),
+      entryLine(data.anilist_id, data.anilist_title, { series: data.id }, redraw),
       h('div', { class: 'row wrap' },
         units.url && button('Open on AniList', () => call('open_link', { url: units.url }), { style: 'small', symbol: 'open_in_new' }),
         button('Send progress now', async () => {
@@ -148,9 +150,9 @@ function itemRow(item, data, redraw) {
     ['pause_circle', 'On hold', async () => { await attempt(() => call('update_item', { item_id: item.id, changes: { status: 'on_hold' } })); redraw(); }],
     ['edit', 'Edit title, volume, chapter', () => editItem(item, redraw)],
     ['drive_file_move', 'Move to another series', () => moveItem(item, data, redraw)],
-    ['folder_open', 'Show in Explorer', () => attempt(() => call('reveal', { item_id: item.id }))],
+    !android() && ['folder_open', 'Show in Explorer', () => attempt(() => call('reveal', { item_id: item.id }))],
     ['delete', 'Remove from library', async () => {
-      if (await confirm('Remove from library', `“${item.title}” is removed from TempestRead with its progress and notes.\nThe file stays on your disk.`, 'Remove')) {
+      if (await confirm('Remove from library', `“${item.title}” is removed from TempestRead with its progress and notes.\n${android() ? 'The copy TempestRead made of the file is deleted.' : 'The file stays on your disk.'}`, 'Remove')) {
         await attempt(() => call('remove_item', { item_id: item.id }));
         await loadLibrary();
         if (data.items.length === 1) location.hash = '#/library'; else redraw();
@@ -223,7 +225,7 @@ export async function series(view) {
               ['download', 'Export notes & highlights', () => exportMarks(id)],
               ['call_merge', 'Merge into another series', () => mergeSeries(data)],
               ['delete', 'Remove series from library', async () => {
-                if (await confirm('Remove series', `“${data.title}” and its ${data.count} files are removed from TempestRead, with progress and notes.\nThe files stay on your disk.`, 'Remove')) {
+                if (await confirm('Remove series', `“${data.title}” and its ${data.count} files are removed from TempestRead, with progress and notes.\n${android() ? 'The copies TempestRead made of the files are deleted.' : 'The files stay on your disk.'}`, 'Remove')) {
                   await attempt(() => call('remove_series', { series_id: id }));
                   await loadLibrary();
                   location.hash = '#/library';
