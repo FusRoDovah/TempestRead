@@ -38,8 +38,8 @@ function anilistPanel(follow, name, redraw) {
   box.append(head);
   const where = h('p', { class: 'small soft' });
   const progress = follow.last_number ? `Read up to chapter ${follow.last_number}` : 'Nothing read yet';
-  const local = android() ? 'On this phone' : 'TempestWatch';
-  const sendWatch = h('span', {}, android() ? 'The progress is kept on this phone.' : `TempestWatch gets this title as ${KIND_NAMES[follow.watch_kind] ?? 'Manga'}${state.app.settings.watch_sync ? '' : ' (switched off in Settings)'}.`);
+  const local = android() ? 'On this phone' : 'TempestTrack';
+  const sendWatch = h('span', {}, android() ? 'The progress is kept on this phone.' : `TempestTrack gets this title as ${KIND_NAMES[follow.watch_kind] ?? 'Manga'}${state.app.settings.watch_sync ? '' : ' (switched off in Settings)'}.`);
   const results = h('div', {});
   const search = async (words) => {
     results.replaceChildren(h('div', { class: 'loading' }));
@@ -134,7 +134,7 @@ function followTile(follow, picture) {
       h('span', { class: 'mono small soft clip' }, [KIND_NAMES[follow.watch_kind], follow.last_name ? `Last read: ${follow.last_name}` : 'Not started',
         follow.latest_name && `Latest: ${follow.latest_name}`].filter(Boolean).join(' · ')),
       h('span', { class: 'mono small faint' }, [follow.checked ? `checked ${ago(follow.checked)}` : 'not checked yet',
-        { linked: 'AniList', missing: android() ? '' : 'TempestWatch', off: android() ? '' : 'TempestWatch', unsure: 'AniList: choose' }[follow.anilist_state]].filter(Boolean).join(' · '))),
+        { linked: 'AniList', missing: android() ? '' : 'TempestTrack', off: android() ? '' : 'TempestTrack', unsure: 'AniList: choose' }[follow.anilist_state]].filter(Boolean).join(' · '))),
     follow.unread > 0 && h('span', { class: 'tag good' }, `${follow.unread} new`),
     continueAt && h('a', { class: 'btn small', href: onlineHref(follow.source_id, follow.link, continueAt) }, icon('auto_stories'), 'Continue'));
 }
@@ -166,8 +166,8 @@ export async function following(view) {
         chip(`New (${data.follows.filter((f) => f.unread > 0).length})`, filter === 'new', () => { filter = 'new'; draw(); }),
         kinds.length > 1 && kinds.map((k) => chip(KIND_NAMES[k] ?? k, filter === k, () => { filter = k; draw(); }))),
       data.watch.installed && h('p', { class: 'small faint' }, data.watch.sync
-        ? 'Titles that AniList does not know are added to TempestWatch with their progress.'
-        : 'Sending titles to TempestWatch is switched off in Settings.'),
+        ? 'Titles that AniList does not know are added to TempestTrack with their progress.'
+        : 'Sending titles to TempestTrack is switched off in Settings.'),
       shown.length ? h('div', { class: 'list' }, shown.map((f) => followTile(f, covers.get(f.id))))
         : empty('notifications', data.follows.length ? 'Nothing here.' : 'Follow titles on their page in Browse Online to see new chapters here.')));
   };

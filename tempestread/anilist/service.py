@@ -364,7 +364,7 @@ class AniList:
         self._changed()
 
     def unlink_follow(self, follow_id: str, never: bool = False) -> None:
-        """never: AniList is not used for this title (it goes to TempestWatch instead)."""
+        """never: AniList is not used for this title (it goes to TempestTrack instead)."""
         self._db.update("follows", "id", follow_id, {"anilist_id": None, "anilist_title": None, "anilist_candidates": None,
                                                       "anilist_state": "off" if never else "none"})
         self._db.run("DELETE FROM anilist_follow_queue WHERE follow_id = ?", follow_id)

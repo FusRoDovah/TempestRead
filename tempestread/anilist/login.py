@@ -15,7 +15,7 @@ from tempestread.core.errors import AppError
 
 log = logging.getLogger(__name__)
 PORT = 48127
-# TempestWatch's registration at AniList, shared by TempestRead, with the address below. This is public. The secret that belongs to it
+# TempestTrack's registration at AniList, shared by TempestRead, with the address below. This is public. The secret that belongs to it
 # is not needed for this kind of login and must never be part of the program.
 CLIENT_ID = "60871"
 OPEN_FOR = 600

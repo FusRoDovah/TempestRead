@@ -1,11 +1,11 @@
-"""What TempestRead tells TempestWatch, through files in one folder.
+"""What TempestRead tells TempestTrack, through files in one folder.
 
-TempestRead creates the folder "TempestRead" in TempestWatch's data folder when TempestWatch is installed and the
-sync is switched on here. Each note is one JSON file in notes/; TempestWatch reads it, puts the titles into its
+TempestRead creates the folder "TempestRead" in TempestTrack's data folder when TempestTrack is installed and the
+sync is switched on here. Each note is one JSON file in notes/; TempestTrack reads it, puts the titles into its
 library (manga, manhwa, manhua, webtoons and light novels) and deletes it. Progress is never lowered there.
 
 Only followed online titles that AniList does not know (or that the user keeps away from AniList) are sent:
-AniList titles reach TempestWatch already through the user's AniList account.
+AniList titles reach TempestTrack already through the user's AniList account.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def watch_home() -> Path:
     override = os.environ.get("TEMPESTWATCH_HOME")
     if override:
         return Path(override)
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "TempestWatch"
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "TempestWatch"  # TempestTrack keeps its former name here
 
 
 def title_key(source_id: str, link: str) -> str:
@@ -60,7 +60,7 @@ class Watch:
         return {"installed": self.installed(), "waiting": waiting}
 
     def tell(self, follow: dict[str, Any], source_name: str = "") -> bool:
-        """Write a note about one followed title. False if TempestWatch is not installed."""
+        """Write a note about one followed title. False if TempestTrack is not installed."""
         if not self.installed():
             return False
         title = {
@@ -78,8 +78,8 @@ class Watch:
             name = f"{time.time_ns():020d}-{secrets.token_hex(4)}.json"  # in the order they were written
             part = notes / f"{name}.part"
             part.write_text(json.dumps(note, ensure_ascii=False), encoding="utf-8")
-            part.replace(notes / name)  # TempestWatch reads only *.json, so it never sees half a note
+            part.replace(notes / name)  # TempestTrack reads only *.json, so it never sees half a note
         except OSError as problem:
-            log.warning("TempestWatch could not be told: %s", problem)
+            log.warning("TempestTrack could not be told: %s", problem)
             return False
         return True

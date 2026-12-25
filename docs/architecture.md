@@ -2,7 +2,7 @@
 
 ## Decisions
 
-- **Stack**: Python 3.12+ and pywebview (WebView2), like TempestWatch, TempestHome, TempestDL and TempestEdit. A local
+- **Stack**: Python 3.12+ and pywebview (WebView2), like TempestTrack, TempestHome, TempestDL and TempestEdit. A local
   HTTP server with a random key in the address serves the interface and answers its calls (`server.py`, `api.py`).
   The Android app runs the same program and interface, see [Android](#android).
 - **Themes**: always the shared Tempest theme (`tempest-themes`, pinned tag in `requirements.txt`). `services/themes.py`
@@ -11,8 +11,8 @@
   changes the shared settings. TempestHome is never needed.
   `TempestThemes/schema/apps.json` lists every capability for TempestRead (colours, shape, fonts, motif and its
   animation, translucency), from tempest-themes 0.2.7.
-- **AniList**: modelled on TempestWatch (`sync/login.py`), implicit-grant login through `localhost:48127`, TempestWatch's
-  public client ID. TempestRead only pushes progress; it does not pull lists (that is TempestWatch's job).
+- **AniList**: modelled on TempestTrack (`sync/login.py`), implicit-grant login through `localhost:48127`, TempestTrack's
+  public client ID. TempestRead only pushes progress; it does not pull lists (that is TempestTrack's job).
 
 ## Layout
 
@@ -72,7 +72,7 @@ database is opened.
 | AniList | done: login, auto matching with choice, push on finished chapter/volume, offline queue |
 | 5–7 Extensions, Mangayomi, online discovery, downloads | done for JavaScript manga/novel extensions: repositories, options, browse, read online, save manga chapters as CBZ, downloads page, source filters, following with new-chapter checks. Missing: saving novel chapters |
 | 8 Sync, statistics page, backup/export | statistics page and backup export/restore done; sync not started |
-| 9 Ecosystem | done: themes (apps.json), followed titles unknown to AniList go to TempestWatch, TempestHome reads what is being read |
+| 9 Ecosystem | done: themes (apps.json), followed titles unknown to AniList go to TempestTrack, TempestHome reads what is being read |
 | 10 Polish, mobile | Android app done (own library, no sync with the PC) |
 
 ## Online sources (Mangayomi)
@@ -97,7 +97,7 @@ but the extensions run in the WebView instead of QuickJS:
   as an image, with a sandbox CSP), and the download queue that writes CBZ files and imports them.
 - Dart extensions (`dart_eval`) and anime extensions are not supported; repositories list them as "not shown".
 
-## Following and TempestWatch
+## Following and TempestTrack
 
 - `services/follows.py`: follows, read chapters, the counts of a check. The checks run in the window (`pages/follows.js`),
   because only the extensions can read the websites: every 6 hours while TempestRead is open, one title after another,
@@ -107,8 +107,8 @@ but the extensions run in the WebView instead of QuickJS:
   same never-lower `plan()` for the chapter count, and the follow queue in `flush()`. Unmatched follows are looked for in
   the background pass, like series.
 - `services/watch.py`: a follow that AniList cannot take (not connected, "missing", or "off") is written as a note into
-  `<TempestWatch data>\TempestRead\notes\<time>-<random>.json` (written as `.part`, then renamed), only when
-  TempestWatch is installed (`library.db` exists). The title is identified by a hash of source and link. TempestWatch
+  `<TempestTrack data>\TempestRead\notes\<time>-<random>.json` (written as `.part`, then renamed), only when
+  TempestTrack is installed (`library.db` exists). The title is identified by a hash of source and link. TempestTrack
   reads and deletes the notes (`tempestwatch/services/reading.py`) and keeps the link in its `read_links` table.
 
 ## The AniList list

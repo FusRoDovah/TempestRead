@@ -40,7 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "download_folder": "",          # empty: Documents\TempestRead
     "follow_check": True,           # look for new chapters of followed titles while TempestRead runs
     # Other Tempest apps
-    "watch_sync": True,             # followed titles that AniList does not know go to TempestWatch
+    "watch_sync": True,             # followed titles that AniList does not know go to TempestTrack
     "home_share": True,             # TempestHome may show what is being read (services/shared.py)
     # Discord (services/presence.py)
     "discord": False,               # show there what is being read

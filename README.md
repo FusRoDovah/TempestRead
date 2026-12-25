@@ -58,7 +58,7 @@ nothing is synced with the PC yet. Progress meets on AniList when both are conne
   copy, never your file. Removing the app deletes the library, too: make a backup first (it holds the library and your
   notes, not the books).
 - Saved chapters go to the app's own folder. Downloads go on while the app is in the background.
-- Not on Android: CBR and CB7, search, text and contents of PDF files, TempestWatch and TempestHome.
+- Not on Android: CBR and CB7, search, text and contents of PDF files, TempestTrack and TempestHome.
 
 Build it: JDK 17, the Android SDK (platform 36) and Python 3.14, then `gradlew assembleDebug` in `android/`.
 `assembleRelease` signs with the key named in `~/.tempest/android-signing/signing.properties` (`storeFile`,
@@ -86,9 +86,9 @@ progress between the PC and the phone.
 - Without internet the updates wait and are sent later. “Send progress now” on a series sends its furthest finished
   chapter or volume.
 - Books (kind “Book”) are never sent.
-- The login uses TempestWatch’s registration at AniList, so AniList names TempestWatch when you allow the access. If the
+- The login uses TempestTrack’s registration at AniList, so AniList names it (perhaps still as TempestWatch) when you allow the access. If the
   normal login does not work, you can use your own client ID (redirect URL `http://localhost:48127/anilist`).
-- TempestWatch, if you use it, sees the new progress at its next sync with AniList.
+- TempestTrack, if you use it, sees the new progress at its next sync with AniList.
 
 ## Online sources
 
@@ -103,7 +103,7 @@ novels (not anime, and not the Dart ones). It comes without any repository: in S
 - Follow a title: its chapters are marked read as you finish them (or by hand; right click marks all before it),
   TempestRead looks for new chapters every few hours while it runs, and “Following” and the Reading Overview show what is
   new. Progress goes to [AniList](#anilist) when the title is linked there (found by itself, or chosen), and to
-  [TempestWatch](#tempestwatch) when AniList does not know it.
+  [TempestTrack](#tempesttrack) when AniList does not know it.
 - Save chapters (manga): each one becomes a CBZ file with ComicInfo.xml in the folder chosen in the settings
   (default `Documents\TempestRead`) and is added to the library like any other file, with progress and AniList.
 - Downloads shows every saved chapter with its progress; pause and resume, cancel, retry what failed, open what is done.
@@ -115,13 +115,13 @@ computer or the local network (except the extension's own website, if that is lo
 30 seconds and 32 MB at most. An extension that computes for 10 seconds without a break is stopped. Pictures are passed
 through TempestRead and only shown if they really are pictures. Text from websites is only ever shown as text.
 
-## TempestWatch
+## TempestTrack
 
 Followed online titles that AniList does not know (or that you keep away from AniList with “Not on AniList”) are added
-to [TempestWatch](https://github.com/FusRoDovah/TempestWatch) as manga, manhwa, manhua, webtoon or light novel, with the
+to [TempestTrack](https://github.com/FusRoDovah/TempestTrack) as manga, manhwa, manhua, webtoon or light novel, with the
 furthest chapter you read; without an AniList login every followed title goes there. TempestRead leaves small files in
-the folder `TempestRead` inside TempestWatch's data folder, so neither program needs the other to run. Switch it off with
-“Send to TempestWatch” in Settings → Tempest Apps (or in TempestWatch). Progress is never taken back there.
+the folder `TempestRead` inside TempestTrack's data folder, so neither program needs the other to run. Switch it off with
+“Send to TempestTrack” in Settings → Tempest Apps (or in TempestTrack). Progress is never taken back there.
 
 ## TempestHome
 

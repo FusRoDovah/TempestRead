@@ -68,7 +68,7 @@ def test_watch_notes(tmp_path):
     watch = Watch(tmp_path / "TempestWatch")
     follow = {"source_id": "1", "link": "/t/storm", "name": "Storm Lord", "watch_kind": "manhwa", "last_number": 12.5,
               "chapters": 40, "latest_name": "Chapter 40", "genres": ["Action"], "website": "https://site.example/t/storm"}
-    assert watch.tell(follow) is False and not (tmp_path / "TempestWatch").exists()  # TempestWatch is not installed
+    assert watch.tell(follow) is False and not (tmp_path / "TempestWatch").exists()  # TempestTrack is not installed
     (tmp_path / "TempestWatch").mkdir()
     (tmp_path / "TempestWatch" / "library.db").write_bytes(b"")
     assert watch.tell(follow, "Fake Storms") is True
@@ -90,7 +90,7 @@ def test_api_sends_unknown_titles_to_watch(tmp_path):
     api._sources.store.info = lambda ident: {"id": ident, "name": "Fake Storms", "kind": "manga"}
     follow = api.follow_title("1", "/t/storm", {"name": "Storm Lord", "genres": ["Webtoon"]})
     notes = lambda: sorted((home / "TempestRead" / "notes").glob("*.json"))  # noqa: E731
-    assert len(notes()) == 1  # AniList is not connected: TempestWatch gets the title
+    assert len(notes()) == 1  # AniList is not connected: TempestTrack gets the title
     api.follow_checked(follow["id"], CHAPTERS)
     api.follow_read("1", "/t/storm", "/c/3", "Chapter 3")
     assert len(notes()) == 2 and json.loads(notes()[-1].read_text(encoding="utf-8"))["titles"][0]["chapter"] == 3

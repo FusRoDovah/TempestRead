@@ -643,7 +643,7 @@ class Api:
                 "waiting": self._anilist.waiting(), "problem": self._anilist.last_problem, "address": self._login.address}
 
     def start_login(self, client_id: str = "") -> None:
-        """Open AniList in the browser. Without a client ID, the one of TempestWatch is used."""
+        """Open AniList in the browser. Without a client ID, the one of TempestTrack is used."""
         client_id = client_id.strip()
         if client_id and (not client_id.isascii() or not client_id.isdigit() or len(client_id) > 12):
             raise AppError("The client ID is a number")
@@ -739,7 +739,7 @@ class Api:
         return self._follows.find(source_id, link)
 
     def follow_title(self, source_id: str, link: str, info: dict[str, Any], media_id: int | None = None) -> dict[str, Any]:
-        """Follow a title of an online source; AniList is asked for its entry, and TempestWatch told if AniList has none.
+        """Follow a title of an online source; AniList is asked for its entry, and TempestTrack told if AniList has none.
         media_id: the AniList entry the user came from, linked without searching."""
         kind = self._sources.store.info(source_id)["kind"]
         follow = self._follows.follow(source_id, link, info if isinstance(info, dict) else {}, kind)
@@ -789,7 +789,7 @@ class Api:
         return self._follows.get(follow_id)
 
     def follow_unlink(self, follow_id: str, never: bool = False) -> dict[str, Any]:
-        """never: keep this title away from AniList; it goes to TempestWatch instead."""
+        """never: keep this title away from AniList; it goes to TempestTrack instead."""
         self._anilist.unlink_follow(follow_id, never)
         follow = self._follows.get(follow_id)
         if never:
@@ -804,7 +804,7 @@ class Api:
         return self._follows.get(follow_id)
 
     def _place(self, follow_id: str) -> None:
-        """Find where the progress of a followed title goes: AniList if it knows the title, TempestWatch if not."""
+        """Find where the progress of a followed title goes: AniList if it knows the title, TempestTrack if not."""
         if self._anilist.user() and self._settings.get("anilist_match"):
             try:
                 self._anilist.match_follow(follow_id)

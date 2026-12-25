@@ -105,7 +105,7 @@ def start(files: str, books: str) -> str:
     home.mkdir(parents=True, exist_ok=True)
     os.environ["TEMPESTREAD_HOME"] = str(home)
     os.environ["TEMPEST_DIR"] = str(Path(files) / "tempest")
-    os.environ["TEMPESTWATCH_HOME"] = str(Path(files) / "none")  # there is no TempestWatch on the phone
+    os.environ["TEMPESTWATCH_HOME"] = str(Path(files) / "none")  # there is no TempestTrack on the phone
     _books = Path(books) / "Books"
     _books.mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(home / "tempestread.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")

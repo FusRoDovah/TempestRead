@@ -143,7 +143,7 @@ function tempestPart() {
     h('p', { class: 'soft' }, 'TempestRead works on its own. When other Tempest apps are installed, it shares a little with them. It never opens their libraries, and they never open TempestRead’s.'),
     setting('Share with TempestHome', 'TempestHome shows the books you are reading, with their progress, and followed titles with new chapters. Its “open” button continues the book here.',
       toggle('home_share')),
-    setting('Send to TempestWatch', 'Followed online titles that AniList does not know are added to TempestWatch with the chapters you read.', toggle('watch_sync')),
+    setting('Send to TempestTrack', 'Followed online titles that AniList does not know are added to TempestTrack with the chapters you read.', toggle('watch_sync')),
     h('p', { class: 'small soft' }, 'Files can also be opened with TempestRead from Explorer (“Open with”). New files are added to the library first.'),
   ];
 }

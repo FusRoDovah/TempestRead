@@ -3,7 +3,7 @@
 The checks themselves run in the window, because only the extensions there can read the websites. They hand
 the chapter list here (checked()), and reading a chapter online marks it read (read()).
 
-Progress goes to AniList when the title is linked there; titles that AniList does not know go to TempestWatch
+Progress goes to AniList when the title is linked there; titles that AniList does not know go to TempestTrack
 instead (see services/watch.py).
 """
 
@@ -41,7 +41,7 @@ def _text(value: Any, limit: int) -> str:
 
 
 def watch_kind(kind: str, genres: list[str]) -> str:
-    """The category in TempestWatch: light novel, manhwa, manhua, webtoon or manga."""
+    """The category in TempestTrack: light novel, manhwa, manhua, webtoon or manga."""
     if kind == "novel":
         return "lightnovel"
     words = {g.casefold().strip() for g in genres}

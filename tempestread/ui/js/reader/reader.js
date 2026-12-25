@@ -232,7 +232,7 @@ export async function openOnline(sourceId, link, chapterUrl) {
   }
   if (session !== mine) return;
   const presence = discord('reading_online', { source_id: sourceId, link, title: data.series.title, unit: data.item.title, genres: data.genres });
-  // A chapter read to the end counts for a followed title (and from there for AniList or TempestWatch).
+  // A chapter read to the end counts for a followed title (and from there for AniList or TempestTrack).
   let told = false;
   const report = (position, progress, finished = false) => {
     presence.touch();
