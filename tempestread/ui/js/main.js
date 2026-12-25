@@ -16,7 +16,8 @@ import { search } from './pages/search.js';
 import { browse } from './pages/browse.js';
 import { downloads } from './pages/downloads.js';
 import { following, watchFollows } from './pages/follows.js';
-import { anilist, find } from './pages/anilist.js';
+import { anilist } from './pages/anilist.js';
+import { find, findHref } from './pages/find.js';
 import { settings } from './pages/settings.js';
 import { openReader, openOnline, closeReader, readerOpen } from './reader/reader.js';
 
@@ -44,14 +45,14 @@ function navigation(active, kind) {
     ['stats', 'monitoring', 'Statistics'],
     ['settings', 'settings', 'Settings'],
   ];
-  const current = kind ? `library?kind=${kind === 'comic' ? 'manga' : kind}` : active === 'collection' ? 'collections' : active === 'find' ? 'anilist' : active;
+  const current = kind ? `library?kind=${kind === 'comic' ? 'manga' : kind}` : active === 'collection' ? 'collections' : active === 'find' ? (/[?&]media=/.test(location.hash) ? 'anilist' : 'browse') : active;
   document.getElementById('nav').replaceChildren(...entries.map(([page, symbol, name, amount]) =>
     h('a', { href: `#/${page}`, 'aria-current': page === current ? 'page' : null }, icon(symbol), h('span', {}, name),
       amount !== undefined && h('span', { class: 'mono' }, String(amount)))));
   // Phones: five tabs, the rest on the page "More"
   const tabs = [['home', 'home', 'Home'], ['library', 'local_library', 'Library'], ['browse', 'travel_explore', 'Browse'],
     ['following', 'notifications', 'Following', state.app.follows_unread || undefined], ['more', 'menu', 'More']];
-  const tab = tabs.some(([page]) => page === active) ? active : active === 'series' ? 'library' : 'more';
+  const tab = tabs.some(([page]) => page === active) ? active : active === 'series' ? 'library' : active === 'find' && !/[?&]media=/.test(location.hash) ? 'browse' : 'more';
   document.getElementById('tabs').replaceChildren(...tabs.map(([page, symbol, name, amount]) =>
     h('a', { href: `#/${page}`, 'aria-current': page === tab ? 'page' : null }, icon(symbol), h('span', {}, name),
       amount !== undefined && h('span', { class: 'mono' }, String(amount)))));
@@ -85,7 +86,10 @@ function searchBox(query) {
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') location.hash = `#/search?q=${encodeURIComponent(input.value.trim())}`;
   });
-  return h('label', { class: 'search' }, icon('search'), input);
+  // On a phone there is no room for this button; the search page and Browse have it, too.
+  const sources = button('Look in your sources', () => { location.hash = findHref({ words: input.value.trim() }); },
+    { style: 'phone-hide', symbol: 'travel_explore', title: 'Search all your online sources at once' });
+  return [h('label', { class: 'search' }, icon('search'), input), sources];
 }
 
 function importButton() {
@@ -136,7 +140,8 @@ export async function show() {
   const mine = ++turn;
   document.querySelector('.menu')?.remove();
   main.replaceChildren();
-  header.replaceChildren(searchBox(query), h('div', { class: 'row' }, importButton()));
+  const [box, sources] = searchBox(query);
+  header.replaceChildren(box, h('div', { class: 'row' }, !['find', 'search', 'series'].includes(name) && sources, importButton()));
   navigation(name, name === 'library' ? query.get('kind') : null);
   const view = {
     parts: parts.slice(1), query,

@@ -92,6 +92,9 @@ progress between the PC and the phone.
 
 ## Online sources
 
+“Look in your sources” searches all installed sources at once, for what is typed in the search bar or for the title you
+are looking at.
+
 TempestRead runs [Mangayomi](https://github.com/kodjodevf/mangayomi) extensions written in JavaScript, for manga and
 novels (not anime, and not the Dart ones). It comes without any repository: in Settings → Online Sources, add the
 `index.json` of a repository you trust (an https address, or a file on this computer), then install extensions from it.

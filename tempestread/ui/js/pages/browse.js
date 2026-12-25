@@ -7,10 +7,12 @@ import { plural } from '../format.js';
 import { pictures, run, sourceSetup, withHeaders } from '../sources/host.js';
 import { changedCount, chooseFilters } from '../sources/filters.js';
 import { chapterList, followBox } from './follows.js';
+import { findHref } from './find.js';
 
 const STATUS = ['Ongoing', 'Completed', 'On hiatus', 'Cancelled', 'Publishing finished', 'Unknown'];
 const lists = new Map(); // what was shown last per source, mode and search, to come back to
 const details = new Map();
+const searches = new Map(); // first results per source and words, so coming back does not ask every website again
 const listed = new Map(); // name and cover from the lists, for details that leave them out (as Mangayomi does)
 let lastSource = null;
 const filterSets = new Map(); // per source: { start, chosen } search filters
@@ -57,6 +59,8 @@ const plainWords = (words) => words.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
 export async function searchSource(source, names, media) {
   const tries = [...new Set(names.flatMap((name) => [name, plainWords(name)]))].filter(Boolean).slice(0, 5);
   const exact = new Set(names.map((name) => plainWords(name).toLowerCase()));
+  const key = JSON.stringify([source.id, names]);
+  if (searches.has(key)) return searches.get(key).map((item) => tile(source.id, source.kind, item, media));
   let items = [];
   for (const words of tries) {
     const found = await run(source.id, 'search', words, 1, []);
@@ -67,6 +71,8 @@ export async function searchSource(source, names, media) {
   items = [...items.filter(same), ...items.filter((item) => !same(item))].slice(0, 12);
   await coverAddresses(source.id, items);
   for (const item of items) listed.set(`${source.id}\n${text(item.link)}`, { name: text(item.name), imageUrl: text(item.imageUrl) });
+  if (items.length) searches.set(key, items);
+  if (searches.size > 100) searches.delete(searches.keys().next().value);
   return items.map((item) => tile(source.id, source.kind, item, media));
 }
 
@@ -156,6 +162,7 @@ async function listPage(view, installed, id) {
   view.show(h('section', {},
     h('div', { class: 'heading' }, h('h1', {}, 'Browse'),
       h('div', { class: 'row wrap' }, sourcePicker(installed, id, mode, query),
+        installed.length > 1 && button('All sources', () => { location.hash = findHref({ words: search.value.trim() }); }, { style: 'small', symbol: 'travel_explore', title: 'Look in all your sources at once' }),
         button('Options', () => { location.hash = '#/settings/sources'; }, { style: 'ghost small', symbol: 'tune' }))),
     h('div', { class: 'row wrap between browse-tools' },
       h('div', { class: 'row wrap' }, chip('Popular', mode === 'popular', () => { location.hash = `#/browse/${id}`; }),

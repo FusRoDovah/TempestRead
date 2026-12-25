@@ -1,11 +1,12 @@
-// The user's AniList list, and the search for one of its titles in the online sources.
+// The user's AniList list.
 
 import { call } from '../api.js';
 import { attempt, bar, button, chip, cover, dialog, empty, h, icon, select, toast } from '../dom.js';
 import { ago, plural } from '../format.js';
 import { LIST, LIST_KINDS, LIST_STYLE, catchUp, editEntry, progressText, scoreText } from '../entry.js';
 import { fold } from './search.js';
-import { onlineHref, searchSource, titleHref } from './browse.js';
+import { onlineHref, titleHref } from './browse.js';
+import { findHref } from './find.js';
 
 const SORTS = [['updated', 'Sort: Last changed'], ['title', 'Sort: Title A–Z'], ['score', 'Sort: Score'], ['progress', 'Sort: Progress']];
 const PAGE = 120; // tiles drawn at once
@@ -17,7 +18,6 @@ const SORT = {
   score: (a, b) => b.score - a.score || SORT.title(a, b),
   progress: (a, b) => Math.max(b.progress, b.progress_volumes) - Math.max(a.progress, a.progress_volumes) || SORT.title(a, b),
 };
-const findHref = (entry) => `#/find?media=${entry.media_id}`;
 const picture = (entry, style = '') => {
   const box = cover(entry.cover, entry.kind === 'lightnovel' ? 'lightnovel' : 'manga', style);
   box.querySelector('img')?.setAttribute('referrerpolicy', 'no-referrer');
@@ -49,7 +49,7 @@ function openEntry(entry, scores, reload) {
         follow?.last_url && button('Continue', leave(onlineHref(follow.source_id, follow.link, follow.last_url)), { style: 'primary', symbol: 'auto_stories' }),
         follow && button('Chapters', leave(titleHref(follow.source_id, follow.link)), { style: follow.last_url ? '' : 'primary', symbol: 'list' }),
         series && button('Library', leave(`#/series/${series.id}`), { style: follow ? '' : 'primary', symbol: 'local_library' }),
-        !follow && button('Find in sources', leave(findHref(entry)), { style: series ? '' : 'primary', symbol: 'travel_explore' }),
+        !follow && button('Look in your sources', leave(findHref({ media: entry.media_id })), { style: series ? '' : 'primary', symbol: 'travel_explore' }),
         button('Status & score', () => { close(); editEntry(entry, scores, reload); }, { symbol: 'edit' }),
         entry.url && button('AniList', () => attempt(() => call('open_link', { url: entry.url })), { style: 'ghost', symbol: 'open_in_new' }))],
     };
@@ -137,55 +137,4 @@ export async function anilist(view) {
   take(data);
   if (data.stale) reload(true);
   return () => reload(false);
-}
-
-/** One title of the list, searched in every installed source of its kind. */
-export async function find(view) {
-  const { entry } = await call('anilist_entry', { media_id: Number(view.query.get('media')) || 0 });
-  if (!view.current()) return null;
-  const back = button('Back', () => history.back(), { style: 'ghost small', symbol: 'arrow_back' });
-  if (!entry) { view.show(back, empty('search_off', 'This title is not on your list any more.')); return () => {}; }
-  const info = await call('sources');
-  const kind = entry.kind === 'lightnovel' ? 'novel' : 'manga';
-  const sources = info.installed.filter((e) => e.kind === kind && (info.adult || !e.adult));
-  const results = h('div', { class: 'stack loose' });
-  const input = h('input', { type: 'search', class: 'field', value: view.query.get('q') ?? entry.title, 'aria-label': 'Search the sources' });
-  let turn = 0;
-  const run = async () => {
-    const words = input.value.trim();
-    if (!words) return;
-    const mine = ++turn;
-    const boxes = sources.map((source) => {
-      const list = h('div', { class: 'grid' });
-      const note = h('div', { class: 'loading', style: 'margin: 12px auto' });
-      const box = h('section', { class: 'stack' }, h('h2', {}, source.name), list, note);
-      return { source, list, note, box };
-    });
-    results.replaceChildren(...boxes.map((b) => b.box));
-    const waiting = [...boxes];
-    const work = async () => { // three sources at a time
-      while (waiting.length && mine === turn && view.current()) {
-        const { source, list, note } = waiting.shift();
-        try {
-          const tiles = await searchSource(source, words === entry.title ? entry.names : [words], entry.media_id);
-          if (mine !== turn) return;
-          list.append(...tiles);
-          note.replaceWith(tiles.length ? '' : h('p', { class: 'small soft' }, 'Nothing found.'));
-        } catch (problem) {
-          note.replaceWith(h('p', { class: 'small bad', title: problem.message }, `${source.name} could not be searched.`));
-        }
-      }
-    };
-    await Promise.all([work(), work(), work()]);
-  };
-  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') run(); });
-  view.show(h('section', { class: 'stack loose' }, h('div', { class: 'row' }, back),
-    h('div', { class: 'heading' }, h('h1', {}, `Find “${entry.title}”`)),
-    h('p', { class: 'soft small' }, 'Pick the title in one of your sources. When you follow it there, it is linked to this AniList entry.'),
-    h('div', { class: 'row' }, h('label', { class: 'search grow' }, icon('search'), input), button('Search', run, { symbol: 'search' })),
-    entry.names.length > 1 && h('div', { class: 'row wrap' }, entry.names.map((name) => chip(name, false, () => { input.value = name; run(); }))),
-    sources.length ? results : empty('extension', kind === 'novel' ? 'No novel source is installed.' : 'No manga source is installed.',
-      button('Online Sources', () => { location.hash = '#/settings/sources'; }, { style: 'primary', symbol: 'settings' }))));
-  if (sources.length) run();
-  return () => {}; // searching again would ask every website again
 }

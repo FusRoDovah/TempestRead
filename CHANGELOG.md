@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- “Look in your sources”: search all your online sources at once for any title. The button is at the top of the window, in
+  the search, in Browse (“All sources”), on the page of a manga or light novel and on your AniList list
+- TempestWatch is now called TempestTrack, here too
+
 ## 0.4.0
 
 - Discord can show what you read: title, volume or chapter, the time, and the cover of titles linked to AniList. Off until

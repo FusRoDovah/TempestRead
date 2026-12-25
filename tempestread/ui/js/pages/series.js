@@ -6,6 +6,7 @@ import { FORMATS, KINDS, STATUSES, STATUS_STYLE, ago, duration, percent, size, u
 import { readButton } from '../parts.js';
 import { entryLine } from '../entry.js';
 import { collectionMenu } from './collections.js';
+import { findHref } from './find.js';
 import { android, loadLibrary, state } from '../state.js';
 
 /** Save the bookmarks, notes and highlights of one series (or all) as a Markdown file. */
@@ -214,6 +215,9 @@ export async function series(view) {
           h('div', { class: 'row wrap' }, resume && readButton(resume),
             button(data.favorite ? 'Unfavorite' : 'Favorite', () => change({ favorite: !data.favorite }), { symbol: 'star' }),
             button('Collections', (event) => collectionMenu(event.currentTarget, id, data.collections, draw), { symbol: 'collections_bookmark' }),
+            data.kind !== 'book' && button('Look in your sources', () => {
+              location.hash = findHref({ words: data.title, media: data.anilist === 'linked' ? data.anilist_id : null, kind: manga ? 'manga' : 'novel' });
+            }, { symbol: 'travel_explore' }),
             iconButton('more_vert', 'More', (event) => menu(event.currentTarget, [
               ['edit', 'Rename series', async () => { const title = await ask('Rename', 'Series name', data.title); if (title) change({ title }); }],
               ['person', 'Edit author', async () => { const author = await ask('Author', 'Author', data.author); if (author !== null) change({ author }); }],

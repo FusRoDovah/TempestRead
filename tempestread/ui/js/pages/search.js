@@ -1,10 +1,11 @@
 // One search for everything local: library entries, single files, collections, and bookmarks, notes and highlights.
 
 import { call } from '../api.js';
-import { chip, cover, empty, h, icon } from '../dom.js';
+import { button, chip, cover, empty, h, icon } from '../dom.js';
 import { KINDS, MARK_COLORS, MARK_ICONS, MARK_KINDS, plural, unitName } from '../format.js';
 import { tile } from '../parts.js';
 import { state } from '../state.js';
+import { findHref } from './find.js';
 
 const TYPES = [['all', 'Everything'], ['lightnovel', 'Light Novels'], ['manga', 'Manga & Comics'], ['book', 'Books']];
 const SHOWN = 18;
@@ -46,10 +47,13 @@ export async function search(view) {
       .filter((mark) => ofType(kindOf.get(mark.series_id), type));
     if (!view.current()) return;
     const total = entries.length + files.length + collections.length + marks.length;
+    const online = () => button('Look in your sources', () => {
+      location.hash = findHref({ words: query, kind: { lightnovel: 'novel', manga: 'manga' }[type] });
+    }, { symbol: 'travel_explore', style: total ? '' : 'primary' });
     view.show(h('section', { class: 'stack loose' },
       h('div', { class: 'heading' }, h('h1', {}, `Search: “${query}”`), filters),
-      h('p', { class: 'mono soft' }, total ? `${plural(total, 'result')} in your library` : ''),
-      !total && empty('search_off', 'Nothing in your library matches. Check the spelling, or search for fewer words.'),
+      total > 0 && h('div', { class: 'row wrap between' }, h('p', { class: 'mono soft' }, `${plural(total, 'result')} in your library`), online()),
+      !total && empty('search_off', 'Nothing in your library matches. Check the spelling, or search for fewer words.', online()),
       entries.length > 0 && section('Library', entries.length,
         h('div', { class: 'grid' }, entries.slice(0, SHOWN).map((card) => tile({ ...card, entry: 'series' }))),
         entries.length > SHOWN && h('a', { class: 'btn ghost small', href: `#/library?q=${encodeURIComponent(query)}${type !== 'all' ? `&kind=${type}` : ''}` }, 'All in the library', icon('chevron_right'))),

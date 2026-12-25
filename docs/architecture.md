@@ -109,7 +109,7 @@ but the extensions run in the WebView instead of QuickJS:
 - `services/watch.py`: a follow that AniList cannot take (not connected, "missing", or "off") is written as a note into
   `<TempestTrack data>\TempestRead\notes\<time>-<random>.json` (written as `.part`, then renamed), only when
   TempestTrack is installed (`library.db` exists). The title is identified by a hash of source and link. TempestTrack
-  reads and deletes the notes (`tempestwatch/services/reading.py`) and keeps the link in its `read_links` table.
+  reads and deletes the notes (`tempesttrack/services/reading.py`) and keeps the link in its `read_links` table.
 
 ## The AniList list
 
@@ -121,7 +121,7 @@ but the extensions run in the WebView instead of QuickJS:
 - `edit()` sends what the user sets, also lower progress, and drops progress of that title still waiting in the queues.
 - `behind`: what AniList counts as read and TempestRead does not. `series_catch_up` finishes those files without a date (they
   do not count in the statistics), `follow_catch_up` marks chapters by their number; neither sends anything to AniList.
-- UI: `pages/anilist.js` (list, `#/find?media=`), `entry.js` (edit dialog, catching up, the line on title pages). `find` passes
+- UI: `pages/anilist.js` (list), `pages/find.js` (`#/find?q=&media=&kind=`, all sources at once), `entry.js` (edit dialog, catching up, the line on title pages). `find` passes
   the AniList id through the title page to `follow_title(media_id=…)`, so nothing has to be matched by name.
 
 ## Android
