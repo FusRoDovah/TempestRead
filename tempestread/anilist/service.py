@@ -27,6 +27,7 @@ from typing import Any
 
 from tempestread.anilist.entries import Entries, check_changes
 from tempestread.anilist.http import Client, ServiceError
+from tempestread.anilist.relations import Relations
 from tempestread.core.errors import AppError, OfflineError, RateLimited
 from tempestread.formats.names import group_key
 from tempestread.storage.database import Database
@@ -135,6 +136,7 @@ class AniList:
         self._busy = threading.Lock()
         self.last_problem: str | None = None
         self.entries = Entries(db)
+        self._relations = Relations(db, lambda query, values: self._api.ask(query, values, self._token()))
         self._refreshing = threading.Lock()
         self._loaded: float | None = None  # when the list was loaded, on time.monotonic()
         self.list_problem: str | None = None
@@ -261,6 +263,11 @@ class AniList:
         passed = ", ".join(f"{name}: ${name}" for name in values)
         return self._api.ask(f"mutation ({declared}) {{ SaveMediaListEntry({passed}) {{ {_ENTRY} media {{ {_MEDIA} }} }} }}", values,
                              token, patience=patience)["SaveMediaListEntry"]
+
+    def related(self, media_id: int) -> list[dict[str, Any]]:
+        """Titles that belong to this one, with the series or followed title that is here already. Only with an account."""
+        self._token()
+        return self.entries.mark(self._relations.of(media_id))
 
     # Linking
 

@@ -7,6 +7,8 @@ import { plural } from '../format.js';
 import { pictures, run, sourceSetup, withHeaders } from '../sources/host.js';
 import { changedCount, chooseFilters } from '../sources/filters.js';
 import { chapterList, followBox } from './follows.js';
+import { relatedBox } from '../related.js';
+import { state } from '../state.js';
 import { findHref } from './find.js';
 
 const STATUS = ['Ongoing', 'Completed', 'On hiatus', 'Cancelled', 'Publishing finished', 'Unknown'];
@@ -288,6 +290,7 @@ async function titlePage(view, installed, id, link) {
           website && button('Website', () => attempt(() => call('open_link', { url: website })), { style: 'ghost', symbol: 'open_in_new' }),
           button('Refresh', async () => { await attempt(() => sourceDetail(id, link, true)); titlePage(view, installed, id, link); }, { style: 'ghost', symbol: 'refresh' })))),
     following.panel,
+    state.app.anilist && follow?.anilist_state === 'linked' && relatedBox(follow.anilist_id),
     downloads.box,
     h('div', { class: 'row between' }, h('h2', {}, `${plural(chapters.length, 'chapter')}`),
       follow && follow.unread > 0 && h('span', { class: 'tag good' }, `${follow.unread} new`)),

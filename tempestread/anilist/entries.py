@@ -105,6 +105,13 @@ class Entries:
         return [self._public(row, series, follows) for row in
                 self._db.rows("SELECT * FROM anilist_entries ORDER BY updated DESC, title")]
 
+    def mark(self, titles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Add to titles of AniList (by "id") what TempestRead has of them: the id of the series, the followed title."""
+        series, follows = self._series(), self._follows()
+        return [{**title, "series": series[title["id"]]["id"] if title["id"] in series else None,
+                 "follow": {k: follows[title["id"]][k] for k in ("source_id", "link")} if title["id"] in follows else None}
+                for title in titles]
+
     def _series(self, media_id: int | None = None) -> dict[int, dict[str, Any]]:
         where = "s.anilist_state = 'linked'" + (" AND s.anilist_id = ?" if media_id else "")
         found: dict[int, dict[str, Any]] = {}

@@ -142,3 +142,31 @@ def test_follow_from_the_list_and_catch_up(api, fake, monkeypatch):
     done = api.follow_catch_up(follow["id"], chapters)
     assert done["marked"] == 7 and done["unread"] == 2 and done["last_url"] == "/c/7" and "/x" not in done["read"]
     assert not api.anilist_entry(1)["entry"]["follow"]["behind"] and api._anilist.waiting() == []
+
+
+def edge(relation, ident, title, kind="MANGA", fmt="MANGA", **more):
+    return {"relationType": relation, "node": {**media(ident, title, fmt=fmt), "type": kind, "isAdult": False, **more}}
+
+
+def test_related_titles(api, fake, tmp_path):
+    fake.works[1]["relations"] = {"edges": [
+        edge("CHARACTER", 7, "Party"), edge("ADAPTATION", 50, "Storm Lord", kind="ANIME", fmt="TV"), edge("SEQUEL", 3, "Old Tale"),
+        edge("SOURCE", 9, "Storm Lord", fmt="NOVEL"), edge("SEQUEL", 8, "Late Night", isAdult=True), {}]}
+    found = api.anilist_related(1)
+    assert [(one["relation"], one["id"], one["kind"]) for one in found] == [
+        ("SEQUEL", 3, "manga"), ("SOURCE", 9, "lightnovel"), ("ADAPTATION", 50, "anime"), ("CHARACTER", 7, "manga")]
+    assert found[0]["series"] is None and found[0]["follow"] is None
+
+    fake.offline = True  # the answer is kept, also when it is old
+    assert api.anilist_related(1) == found
+    api._db.run("UPDATE anilist_relations SET at = 0")
+    assert api.anilist_related(1) == found
+    with pytest.raises(AppError):
+        api.anilist_related(2)
+
+    fake.offline = False
+    make_cbz(tmp_path / "Old Tale - c001.cbz")
+    api._library.import_paths([str(tmp_path)])
+    api._anilist.match_all()
+    here = api.anilist_related(1)[0]["series"]
+    assert api.series(here)["title"] == "Old Tale"

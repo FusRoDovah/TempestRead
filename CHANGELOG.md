@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Related titles: the page of a title linked to AniList shows its sequels, spin-offs, the light novel or manga it comes from
+  and the anime made from it. Titles you have open right away, other manga and light novels are looked for in your sources,
+  and anime opens on AniList
+
 ## 0.4.2
 
 - Reading right to left, the buttons “Next” and “Previous” at the bottom went the wrong way

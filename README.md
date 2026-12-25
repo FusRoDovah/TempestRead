@@ -80,6 +80,9 @@ chapters and volumes (this needs internet; what you set by hand is sent as it is
 further than TempestRead, “Mark as read” marks the chapters or files up to there. That way AniList also carries your
 progress between the PC and the phone.
 
+The page of a linked title also shows its related titles: sequels, spin-offs, the light novel or manga it comes from and the
+anime made from it. Click one to open it here, to look for it in your online sources, or to see an anime on AniList.
+
 - Reading never lowers progress on AniList, and an entry that is Completed there stays as it is.
 - The status becomes Reading, and Completed when the last chapter or volume of a finished work is done. The start date
   is set when it was empty.

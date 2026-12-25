@@ -121,6 +121,8 @@ but the extensions run in the WebView instead of QuickJS:
 - `edit()` sends what the user sets, also lower progress, and drops progress of that title still waiting in the queues.
 - `behind`: what AniList counts as read and TempestRead does not. `series_catch_up` finishes those files without a date (they
   do not count in the statistics), `follow_catch_up` marks chapters by their number; neither sends anything to AniList.
+- `anilist/relations.py`: `anilist_relations`, the related titles of a linked title, asked when its page is opened and kept
+  for a week. `related.js` shows them on the pages of a series and of a followed title.
 - UI: `pages/anilist.js` (list), `pages/find.js` (`#/find?q=&media=&kind=`, all sources at once), `entry.js` (edit dialog, catching up, the line on title pages). `find` passes
   the AniList id through the title page to `follow_title(media_id=…)`, so nothing has to be matched by name.
 

@@ -706,6 +706,11 @@ class Api:
     def anilist_edit(self, media_id: int, changes: dict[str, Any]) -> dict[str, Any]:
         return self._anilist.edit(int(media_id), changes)
 
+    def anilist_related(self, media_id: int) -> list[dict[str, Any]]:
+        """Sequels, adaptations and other titles that belong to this one."""
+        adult = self._settings.get("sources_adult")
+        return [one for one in self._anilist.related(int(media_id)) if adult or not one["adult"]]
+
     def series_catch_up(self, series_id: str) -> int:
         """Mark the files finished that AniList already counts as read. Returns how many."""
         row = self._library.series_row(series_id)

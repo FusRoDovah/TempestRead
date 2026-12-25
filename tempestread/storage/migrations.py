@@ -163,4 +163,10 @@ STEPS = [
         cover TEXT NOT NULL, url TEXT NOT NULL
     );
     """,
+    # 6: related titles as AniList named them (anilist/relations.py), as JSON. Asked again after a week.
+    """
+    CREATE TABLE anilist_relations (
+        media_id INTEGER PRIMARY KEY, at REAL NOT NULL, found TEXT NOT NULL
+    );
+    """,
 ]

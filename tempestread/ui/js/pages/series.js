@@ -5,6 +5,7 @@ import { ask, attempt, bar, button, confirm, cover, dialog, empty, h, icon, icon
 import { FORMATS, KINDS, STATUSES, STATUS_STYLE, ago, duration, percent, size, unitName } from '../format.js';
 import { readButton } from '../parts.js';
 import { entryLine } from '../entry.js';
+import { relatedBox } from '../related.js';
 import { collectionMenu } from './collections.js';
 import { findHref } from './find.js';
 import { android, loadLibrary, state } from '../state.js';
@@ -244,6 +245,7 @@ export async function series(view) {
             data.count > 1 && labelled('In the library', select([['grouped', 'One entry for the series'], ['split', 'Every file on its own']],
               data.split ? 'split' : 'grouped', (value) => change({ split: value === 'split' })))),
           anilistBox(data, draw))),
+      state.app.anilist && data.anilist === 'linked' && relatedBox(data.anilist_id),
       h('section', {},
         h('div', { class: 'heading' }, h('h2', {}, `${manga ? 'Chapters & Volumes' : 'Volumes'} (${data.count})`),
           first && h('span', { class: 'mono faint' }, `${size(data.items.reduce((s, i) => s + i.size, 0))}`)),
