@@ -315,9 +315,9 @@ export function comicReader(shell) {
     h('div', { class: 'r-body' }, left, stage, right),
     h('div', { class: 'r-bottom' },
       shell.skip(data.previous, 'skip_previous', 'Previous'),
-      button('Previous', () => (direction === 'rtl' ? next() : previous()), { style: 'ghost small phone-hide', symbol: 'chevron_left' }),
+      button('Previous', previous, { style: 'ghost small phone-hide', symbol: 'chevron_left' }),
       h('div', { class: 'row grow', style: 'justify-content: center; gap: 16px' }, where, slider),
-      button('Next', () => (direction === 'rtl' ? previous() : next()), { style: 'ghost small phone-hide', symbol: 'chevron_right' }),
+      button('Next', next, { style: 'ghost small phone-hide', symbol: 'chevron_right' }),
       shell.skip(data.next, 'skip_next', 'Next')));
 
   return {

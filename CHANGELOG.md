@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Reading right to left, the buttons “Next” and “Previous” at the bottom went the wrong way
+
 ## 0.4.1
 
 - “Look in your sources”: search all your online sources at once for any title. The button is at the top of the window, in
